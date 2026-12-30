@@ -74,7 +74,7 @@ const FLAGS: [(&[&str], bool, &str, Set); 10] = [
     (&["-V", "--version"], false, "Show the version", |a, _| Ok(a.command = Command::Version)),
     (&["--data-dir"], true, "Data folder (default: beeper-rs[-<profile>] in the config folder)", |a, v| Ok(a.data_dir = Some(v.into()))),
     (&["--demo"], false, "Start with demo chats instead of a signed-out account", |a, _| Ok(a.demo = true)),
-    (&["--allow-remote-api"], false, "Enable Remote Access metadata for a TLS-terminating reverse proxy or tunnel", |a, _| Ok(a.allow_remote = true)),
+    (&["--allow-remote-api"], false, "Enable Remote Access metadata behind a TLS proxy or tunnel", |a, _| Ok(a.allow_remote = true)),
     (&["--headless"], false, "Same as serve", |a, _| Ok(a.command = Command::Serve)),
     (&["--host", "--pas-host", "--pas-hostname"], true, "Desktop API host (default: 127.0.0.1)", |a, v| Ok(a.host = Some(v.into()))),
     (&["--port", "--pas-port"], true, "Desktop API port (default: the first free port from 23373 to 23423)", |a, v| {
