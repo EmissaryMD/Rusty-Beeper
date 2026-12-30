@@ -45,7 +45,14 @@ This fork publishes tagged testing variants from `EmissaryMD/beeper-rs`. These a
 Install the build tools first: `.cargo/config.toml` uses `sccache` on all platforms and the `mold` linker on Linux, so the build fails without them. On Ubuntu or Debian:
 
 ```bash
-sudo apt-get install -y mold pkg-config libxkbcommon-dev libwayland-dev ffmpeg
+sudo apt-get install -y mold pkg-config libasound2-dev libxkbcommon-dev libwayland-dev ffmpeg
+cargo install --locked sccache
+```
+
+On Fedora:
+
+```bash
+sudo dnf install -y gcc mold pkgconf-pkg-config alsa-lib-devel libxkbcommon-devel wayland-devel ffmpeg
 cargo install --locked sccache
 ```
 

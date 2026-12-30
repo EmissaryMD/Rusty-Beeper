@@ -70,8 +70,36 @@ jobs:
             dist/*.zip
             dist/*.sha256
 
+  build-fedora:
+    runs-on: ubuntu-latest
+    container: fedora:45
+    steps:
+      - name: Install Fedora build dependencies
+        run: dnf install -y --setopt=install_weak_deps=False git gcc mold pkgconf-pkg-config alsa-lib-devel libxkbcommon-devel wayland-devel tar gzip findutils curl ca-certificates
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Fedora release binary
+        run: cargo build --locked --release
+      - name: Package (Fedora)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          name="beeper-rs-${version}-fedora-x86_64"
+          mkdir -p "dist/${name}"
+          cp target/release/beeper-rs "dist/${name}/"
+          cp CHANGELOG-TESTING.md LICENSE NOTICE "dist/${name}/"
+          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-fedora-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+
   publish:
-    needs: build
+    needs: [build, build-fedora]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

@@ -1,20 +1,23 @@
 # Beeper-RS Testing Variant — Changelog
 
-**Release:** `v4.3.308-testing.1`  
-**Status:** Pre-release testing variant — not for daily production use  
-**Base:** unofficial `beeper-rs` 4.3.308 (upstream commit `7e86677`)  
+**Release:** `v4.3.308-testing.2`
+
+**Status:** Pre-release testing variant — not for daily production use
+
+**Base:** unofficial `beeper-rs` 4.3.308 (upstream commit `7e86677`)
+
 **Fork:** https://github.com/EmissaryMD/beeper-rs
 
 > **Testing variant notice:** This is an independent, unofficial pre-release build. It is not Beeper Desktop, is not affiliated with or endorsed by Beeper Inc. or Automattic Inc., and has no auto-update or code signing. Keep the official Beeper Desktop app installed as a fallback, and test with `--demo` or copied data before using a real account.
 
 ## What this release is
 
-This is the first testing variant built from the `EmissaryMD/beeper-rs` fork. It combines the security-hardening work, upstream Beeper Desktop tracking tools, and build fixes from the fork's `main` branch into downloadable Linux and Windows binaries.
+This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines the security-hardening work, upstream Beeper Desktop tracking tools, and build fixes from the fork's `main` branch into downloadable Linux, native Fedora 45, and Windows binaries.
 
 ## Differences from the original Beeper Desktop app
 
 - **Implementation:** Native Rust desktop app (`beeper-rs`, iced + wgpu) instead of the official Electron/TypeScript Beeper Desktop app.
-- **Installation and updates:** Standalone Linux and Windows archives built from source in this fork. No installer, auto-updater, package repository, app store listing, or code-signed binaries.
+- **Installation and updates:** Standalone Linux, native Fedora 45, and Windows archives built from source in this fork. No installer, auto-updater, package repository, app store listing, or code-signed binaries.
 - **Data storage:** Uses its own isolated data folders (`beeper-rs` and `beeper-rs-demo`). It does not write to the original Beeper Desktop `BeeperTexts` folder. Importing copied data from Beeper Desktop is optional.
 - **Sign-in:** Email sign-in only. "Continue with Google" is not available.
 - **Version tracking:** This build is based on upstream `beeper-rs` 4.3.308 and tracks the Desktop API contract. The latest official Beeper Desktop release is newer (4.3.462 at the time of this release); this variant has not yet been reconciled against the 4.3.462 Desktop API specification.
@@ -43,11 +46,13 @@ This is the first testing variant built from the `EmissaryMD/beeper-rs` fork. It
 - `.github/workflows/upstream-drift.yml` checks for newer Beeper Desktop releases weekly and opens or updates an issue when a newer version is found.
 - Python unit tests run in CI, and a Rust test verifies that `APP_VERSION` matches the workspace package version.
 
-### Fork build fixes
+### Fork build fixes and packaging
 
 - Moved test modules so Clippy's `items_after_test_module` lint passes in `beeper-ui`.
 - Removed an unnecessary slice conversion in `src/main.rs` for Clippy's `unnecessary_as_slice` lint.
 - Added a release workflow for tagged testing builds.
+- Added a native Fedora 45 build job to the release workflow. The Fedora archive is compiled inside a Fedora 45 container with Fedora's toolchain and libraries (`gcc`, `mold`, `alsa-lib-devel`, `libxkbcommon-devel`, `wayland-devel`).
+- Added Fedora build instructions to `README.md`.
 
 ## Verification
 
@@ -66,8 +71,9 @@ This is the first testing variant built from the `EmissaryMD/beeper-rs` fork. It
 
 Each release archive contains the binary, this changelog, `LICENSE`, and `NOTICE`.
 
-- Linux: `beeper-rs-4.3.308-testing.1-linux-x86_64.tar.gz`
-- Windows: `beeper-rs-4.3.308-testing.1-windows-x86_64.zip`
+- Linux (generic, Ubuntu-built): `beeper-rs-4.3.308-testing.2-linux-x86_64.tar.gz`
+- Fedora 45 (native): `beeper-rs-4.3.308-testing.2-fedora-x86_64.tar.gz`
+- Windows: `beeper-rs-4.3.308-testing.2-windows-x86_64.zip`
 - Checksums: `SHA256SUMS`
 
 Run `./beeper-rs --demo` or `beeper-rs.exe --demo` for an offline test account. Use `--data-dir` to choose an isolated data folder.
