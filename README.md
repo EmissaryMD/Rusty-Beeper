@@ -2,6 +2,10 @@
 
 `beeper-rs` is an independent, unofficial open-source Rust desktop application, HTTP/1.1 REST server, RFC 6455 WebSocket server, and client SDK that implements the public Beeper Desktop API protocol.
 
+## Testing Variant Releases
+
+This fork publishes tagged testing variants from `EmissaryMD/beeper-rs`. These are pre-release builds, not official Beeper Desktop. See `CHANGELOG-TESTING.md` for the differences from the original app and upstream `beeper-rs`.
+
 ## Isolated Data Directory Safety
 
 `beeper-rs` never modifies or locks the original Beeper Desktop directory (`BeeperTexts` or `BeeperTexts-<profile>`):
