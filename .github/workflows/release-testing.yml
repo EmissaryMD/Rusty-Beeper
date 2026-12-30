@@ -65,7 +65,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.platform }}
-          path: dist/*
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sha256
 
   publish:
     needs: build
@@ -81,6 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
+          find . -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
           cat *.sha256 | sort -k2 > SHA256SUMS
           rm -f *.sha256
           ls -l
