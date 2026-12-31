@@ -48,6 +48,14 @@ jobs:
           name: screenshots
           path: /tmp/beeper_rs_*.png
 
+  # Supply-chain policy: cargo-deny validates the dependency tree against deny.toml — known
+  # advisories, the license allowlist, banned crates, and unexpected registries or git sources.
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+
   # The project targets Linux for now. Start the macOS and Windows checks by hand from the Actions tab.
   other-os:
     if: github.event_name == 'workflow_dispatch'
