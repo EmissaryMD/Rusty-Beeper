@@ -9,7 +9,7 @@ pub const APP_NAME: &str = "Beeper";
 /// answers with Desktop's bundle ID, which clients check.
 pub const INSTALL_ID: &str = "beeper-rs";
 pub const INSTALL_NAME: &str = "Beeper-RS";
-pub const APP_VERSION: &str = "4.3.308";
+pub const APP_VERSION: &str = "4.3.462";
 /// Desktop's `DEFAULT_DEVICE_NAME`: "Beeper Desktop v4" and the platform. It names the Matrix device at the login,
 /// and Desktop's SDK publishes it as the `app_name` of the device metadata.
 pub const DEVICE_NAME: &str = if cfg!(target_os = "macos") {

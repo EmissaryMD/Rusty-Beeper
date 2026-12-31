@@ -1,10 +1,10 @@
 # Beeper-RS Testing Variant — Changelog
 
-**Release:** `v4.3.308-testing.2`
+**Release:** `v4.3.462-testing.1`
 
 **Status:** Pre-release testing variant — not for daily production use
 
-**Base:** unofficial `beeper-rs` 4.3.308 (upstream commit `7e86677`)
+**Base:** unofficial `beeper-rs` 4.3.462 (upstream commit `7e86677`)
 
 **Fork:** https://github.com/EmissaryMD/beeper-rs
 
@@ -20,7 +20,7 @@ This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines 
 - **Installation and updates:** Standalone Linux, native Fedora 45, and Windows archives built from source in this fork. No installer, auto-updater, package repository, app store listing, or code-signed binaries.
 - **Data storage:** Uses its own isolated data folders (`beeper-rs` and `beeper-rs-demo`). It does not write to the original Beeper Desktop `BeeperTexts` folder. Importing copied data from Beeper Desktop is optional.
 - **Sign-in:** Email sign-in only. "Continue with Google" is not available.
-- **Version tracking:** This build is based on upstream `beeper-rs` 4.3.308 and tracks the Desktop API contract. The latest official Beeper Desktop release is newer (4.3.462 at the time of this release); this variant has not yet been reconciled against the 4.3.462 Desktop API specification.
+- **Version tracking:** This build tracks the Desktop API contract and is reconciled with the official Beeper Desktop 4.3.462 Desktop API specification (captured live and stored in `upstream-spec/`).
 - **Feature parity:** Implements the public Beeper Desktop API and a large part of the UI, but is experimental and unofficial. Feature coverage and edge-case behavior can differ from the official app.
 - **Remote access:** The Desktop API binds to loopback. Remote Access metadata requires `--allow-remote-api` and is intended for a TLS-terminating reverse proxy or tunnel. The server does not terminate TLS itself.
 - **Branding:** Independent community project. Beeper and other product names remain trademarks of their respective owners.
@@ -46,6 +46,13 @@ This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines 
 - `.github/workflows/upstream-drift.yml` checks for newer Beeper Desktop releases weekly and opens or updates an issue when a newer version is found.
 - Python unit tests run in CI, and a Rust test verifies that `APP_VERSION` matches the workspace package version.
 
+### Beeper Desktop 4.3.462 spec sync
+
+- Captured the live Desktop API of the official Beeper Desktop 4.3.462 (`/v1/info` and `/v1/spec`) from an isolated profile and stored the snapshot in `upstream-spec/` (`openapi.json`, `info.json`, `metadata.json`).
+- Updated the bundled OpenAPI document (`crates/beeper-api/assets/openapi.json`) to the 4.3.462 specification, keeping the base-URL placeholders empty so the server injects the loopback address.
+- The 4.3.462 specification keeps the same 68 paths and 5.0.0 API version; it refines descriptions, parameter nullability, and schema properties (for example `Chat.merge`, `Chat.mergedIntoChatID`, `Message.fullTitle`, `AttachmentCapabilities.viewLimitedTypes`, and `LoginInputField` validation fields). No operations were added or removed.
+- Bumped the workspace package version and `APP_VERSION` to `4.3.462`; `/v1/info`, the `X-Beeper-Desktop-Version` header, and the CLI version report follow automatically.
+
 ### Fork build fixes and packaging
 
 - Moved test modules so Clippy's `items_after_test_module` lint passes in `beeper-ui`.
@@ -56,14 +63,14 @@ This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines 
 
 ## Verification
 
-- Fork CI run `52814552985` passed in full: Python checks, `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, and `cargo test --locked --workspace -- --nocapture`.
-- Local smoke test with the built debug binary verified demo server startup, `/v1/info`, `/v1/spec`, spec sync with no differences, private file modes, forged-Host rejection, CORS restrictions, and security headers.
+- The bundled OpenAPI document was re-synced from the live 4.3.462 Desktop API and `scripts/desktop_upstream.py diff` against the captured snapshot reports no differences; the Python upstream-tracking unit tests pass.
+- `cargo fmt --all --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` pass.
+- Local test suite: `beeper-core` 225 passed, `beeper-api` 45 passed, `beeper-ui` 705 passed / 2 ignored, CLI integration 13 passed. The GUI end-to-end test is skipped locally because `weston` is not installed; it runs in the fork CI.
 
 ## Known limitations
 
 - SQLCipher/OS keyring storage for secrets is not included yet; the database remains plaintext SQLite with hardened file permissions.
 - BrowserAuth hardening, import consent UI, and the remaining security-plan PRs are not included yet.
-- The bundled OpenAPI template still corresponds to upstream `4.3.308`; syncing the live 4.3.462 Desktop API spec is a follow-up step.
 - No built-in TLS termination.
 - These binaries are unsigned testing artifacts. Check the published `SHA256SUMS` before use.
 
@@ -71,9 +78,9 @@ This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines 
 
 Each release archive contains the binary, this changelog, `LICENSE`, and `NOTICE`.
 
-- Linux (generic, Ubuntu-built): `beeper-rs-4.3.308-testing.2-linux-x86_64.tar.gz`
-- Fedora 45 (native): `beeper-rs-4.3.308-testing.2-fedora-x86_64.tar.gz`
-- Windows: `beeper-rs-4.3.308-testing.2-windows-x86_64.zip`
+- Linux (generic, Ubuntu-built): `beeper-rs-4.3.462-testing.1-linux-x86_64.tar.gz`
+- Fedora 45 (native): `beeper-rs-4.3.462-testing.1-fedora-x86_64.tar.gz`
+- Windows: `beeper-rs-4.3.462-testing.1-windows-x86_64.zip`
 - Checksums: `SHA256SUMS`
 
 Run `./beeper-rs --demo` or `beeper-rs.exe --demo` for an offline test account. Use `--data-dir` to choose an isolated data folder.

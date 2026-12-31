@@ -6357,9 +6357,9 @@ mod tests {
     async fn device_metadata_like_desktop() {
         use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
         use std::sync::{Arc, Mutex};
-        let meta = json!({ "device_id": "DEV", "app_type": "desktop", "app_name": "Beeper Desktop v4 (Linux)",
-            "app_version": "4.3.308", "device_model": "Linux PC", "device_type": "computer", "os": "linux",
-            "architecture": "amd64" });
+        let meta = json!({ "device_id": "DEV", "app_type": "desktop", "app_name": crate::config::DEVICE_NAME,
+            "app_version": crate::config::APP_VERSION, "device_model": crate::config::DEVICE_MODEL, "device_type": "computer",
+            "os": "linux", "architecture": "amd64" });
         // The account data of the second and the third sync: the metadata that the first start set, then the
         // metadata of Desktop's SDK, with its build.
         let stored = Arc::new(Mutex::new(Value::Null));
@@ -8225,7 +8225,7 @@ mod tests {
         for b in [&image, &reaction, &body("/send/m.sticker/")] {
             assert_eq!(
                 (&b["com.beeper.origin_client_type"], &b["com.beeper.origin_client_version"]),
-                (&json!("desktop"), &json!("4.3.308"))
+                (&json!("desktop"), &json!(crate::config::APP_VERSION))
             );
         }
         assert_eq!(image["com.beeper.origin_client_ts"].as_i64(), crate::config::millis_from_rfc3339(&echo.timestamp));
