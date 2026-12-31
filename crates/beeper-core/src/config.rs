@@ -66,6 +66,9 @@ pub struct CentralConfig {
     pub launch_host: bool,
     /// The Desktop API listens on all interfaces, and `host` is the external address.
     pub remote: bool,
+    /// Seal the access token at rest with the `BEEPER_SECRET_PASSPHRASE` passphrase. Off by default, so the stored
+    /// token stays plaintext unless encryption is opted into. See the roadmap; the OS keyring is the production source.
+    pub encrypt_secrets: bool,
     /// The `beeper://` link in the launch arguments, which the app opens when it starts.
     pub link: Option<String>,
 }
@@ -85,6 +88,7 @@ impl CentralConfig {
             demo: false,
             launch_host: false,
             remote: false,
+            encrypt_secrets: encrypt_secrets_from_env(),
             link: None,
             api_url: DEFAULT_API_URL.into(),
             homeserver: DEFAULT_HOMESERVER.into(),
@@ -100,6 +104,11 @@ impl CentralConfig {
     pub fn base_url(&self) -> String {
         format!("http://{}:{}", self.host, self.port)
     }
+}
+
+/// Whether secrets-at-rest encryption is opted into, from the `BEEPER_ENCRYPT_SECRETS` environment variable.
+fn encrypt_secrets_from_env() -> bool {
+    matches!(std::env::var("BEEPER_ENCRYPT_SECRETS").as_deref(), Ok("1") | Ok("true") | Ok("yes"))
 }
 
 impl Default for BeeperSettings {

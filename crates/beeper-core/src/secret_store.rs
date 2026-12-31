@@ -126,6 +126,80 @@ pub fn open(sealed: &SealedSecret, passphrase: &[u8]) -> Result<Vec<u8>, SecretE
     Ok(out)
 }
 
+/// The prefix that marks a sealed `access_token` in the stored state JSON.
+pub const SEALED_PREFIX: &str = "beeper-sealed-v1:";
+
+/// A passphrase-derived key source for sealing secrets at rest.
+///
+/// The passphrase currently comes from the `BEEPER_SECRET_PASSPHRASE` environment variable, which is how the
+/// opt-in test path is exercised. The OS keyring (secret-service on Linux, Keychain on macOS, DPAPI on Windows)
+/// is the production source and is stubbed per platform; see the roadmap.
+pub struct SecretStore {
+    passphrase: Vec<u8>,
+}
+
+impl SecretStore {
+    /// A store for `passphrase`.
+    pub fn new(passphrase: impl Into<Vec<u8>>) -> Self {
+        Self { passphrase: passphrase.into() }
+    }
+
+    /// The store from the `BEEPER_SECRET_PASSPHRASE` environment variable, or `None` when it is unset or empty.
+    pub fn from_env() -> Option<Self> {
+        std::env::var("BEEPER_SECRET_PASSPHRASE").ok().filter(|p| !p.is_empty()).map(|p| Self::new(p.into_bytes()))
+    }
+
+    /// Seal `plaintext`, returning the stored form `SEALED_PREFIX + hex(salt || nonce || ciphertext || tag)`.
+    pub fn seal_token(&self, plaintext: &str) -> String {
+        let sealed = seal(plaintext.as_bytes(), &self.passphrase);
+        let mut bytes = Vec::with_capacity(sealed.salt.len() + sealed.nonce.len() + sealed.ciphertext.len());
+        bytes.extend_from_slice(&sealed.salt);
+        bytes.extend_from_slice(&sealed.nonce);
+        bytes.extend_from_slice(&sealed.ciphertext);
+        format!("{SEALED_PREFIX}{}", hex(&bytes))
+    }
+
+    /// Open a stored token. A value without [`SEALED_PREFIX`] is returned unchanged, so a plaintext token from an
+    /// earlier run opens transparently.
+    pub fn open_token(&self, stored: &str) -> Result<String, SecretError> {
+        let Some(payload) = stored.strip_prefix(SEALED_PREFIX) else {
+            return Ok(stored.to_string());
+        };
+        let bytes = hex_decode(payload).ok_or(SecretError::Format)?;
+        if bytes.len() < SALT_LEN + NONCE_LEN + TAG_LEN {
+            return Err(SecretError::Format);
+        }
+        let (salt, rest) = bytes.split_at(SALT_LEN);
+        let (nonce, ct) = rest.split_at(NONCE_LEN);
+        let sealed = SealedSecret { salt: salt.to_vec(), nonce: nonce.to_vec(), ciphertext: ct.to_vec() };
+        let plaintext = open(&sealed, &self.passphrase)?;
+        String::from_utf8(plaintext).map_err(|_| SecretError::Open)
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0xf) as usize] as char);
+    }
+    s
+}
+
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    for pair in s.as_bytes().as_chunks::<2>().0 {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out.push(((hi << 4) | lo) as u8);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +277,41 @@ mod tests {
         let long = vec![0xABu8; 100_000];
         let sealed = seal(&long, b"passphrase");
         assert_eq!(open(&sealed, b"passphrase").unwrap(), long);
+    }
+
+    #[test]
+    fn a_sealed_token_round_trips() {
+        let store = SecretStore::new("test-passphrase");
+        let sealed = store.seal_token("bp_tok_jwt");
+        assert!(sealed.starts_with(SEALED_PREFIX), "the stored token carries the sealed marker");
+        assert_eq!(store.open_token(&sealed).unwrap(), "bp_tok_jwt");
+    }
+
+    #[test]
+    fn a_plaintext_token_opens_unchanged() {
+        let store = SecretStore::new("test-passphrase");
+        assert_eq!(store.open_token("bp_tok_plaintext").unwrap(), "bp_tok_plaintext");
+    }
+
+    #[test]
+    fn a_wrong_passphrase_cannot_open_a_sealed_token() {
+        let sealed = SecretStore::new("right").seal_token("token");
+        assert_eq!(SecretStore::new("wrong").open_token(&sealed), Err(SecretError::Open));
+    }
+
+    #[test]
+    fn a_sealed_token_is_not_the_plaintext() {
+        let store = SecretStore::new("test-passphrase");
+        let sealed = store.seal_token("bp_tok_jwt");
+        assert!(!sealed.contains("bp_tok_jwt"), "the plaintext does not appear in the sealed form");
+    }
+
+    #[test]
+    fn hex_round_trips() {
+        let bytes = vec![0x00, 0x0F, 0xA5, 0xFF];
+        assert_eq!(hex(&bytes), "000fa5ff");
+        assert_eq!(hex_decode(&hex(&bytes)).unwrap(), bytes);
+        assert!(hex_decode("abc").is_none(), "an odd-length string is not hex");
+        assert!(hex_decode("zz").is_none(), "a non-hex pair is not hex");
     }
 }

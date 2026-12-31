@@ -862,6 +862,7 @@ impl BeeperStore {
             reminder_events, removals, outbox_ready, sync_tx, sent_flags, syncs, sent, typing, typing_updates, recent_emoji, scheduled,
             synced_prefs, skin_tone, muted_rooms, room_reads, account_data_key, requests_viewed, whoami, drafts, sender_memo);
         store.load_from_sqlite();
+        store.migrate_sealed_token();
         store
     }
 
@@ -915,12 +916,79 @@ impl BeeperStore {
     }
 
     pub fn persist_state_to_sqlite(&self) {
-        self.put_json(KEY_STATE, &self.beeper_state);
+        self.put_kv(KEY_STATE, &self.state_json());
         self.put_json(KEY_BRIDGES, &self.bridge_accounts);
         self.put_json(KEY_SETTINGS, &self.settings);
         self.put_json(KEY_PIN_RANK, &self.pin_rank);
         self.put_json(KEY_RECENT_CHATS, &self.recent_chat_ids);
         self.put_json(KEY_CONTACTS, &self.contacts);
+    }
+
+    /// The secret store for sealing the access token at rest, or `None` when encryption is off or no passphrase is
+    /// available.
+    fn secret_store(&self) -> Option<crate::secret_store::SecretStore> {
+        if !self.config.encrypt_secrets {
+            return None;
+        }
+        crate::secret_store::SecretStore::from_env()
+    }
+
+    /// The state JSON for the `kv` table, with the access token sealed when encryption is on. With encryption off,
+    /// this is the plain serialization of the state, exactly what `put_json` wrote before.
+    fn state_json(&self) -> String {
+        let Some(secret) = self.secret_store() else {
+            return serde_json::to_string(&self.beeper_state).expect("the state as JSON");
+        };
+        let mut value = serde_json::to_value(&self.beeper_state).expect("the state as JSON");
+        if let Some(token) = value.get("access_token").and_then(|t| t.as_str()) {
+            if !token.is_empty() && !token.starts_with(crate::secret_store::SEALED_PREFIX) {
+                value["access_token"] = serde_json::Value::String(secret.seal_token(token));
+            }
+        }
+        serde_json::to_string(&value).expect("the state as a JSON string")
+    }
+
+    /// The stored state record, with the access token opened when it is sealed. A plaintext token from an earlier
+    /// run is returned unchanged.
+    fn state_record(&self, json: &str) -> BeeperStateRecord {
+        let Some(secret) = self.secret_store() else {
+            return serde_json::from_str(json).expect("parse the stored state");
+        };
+        let mut value: serde_json::Value = serde_json::from_str(json).expect("parse the stored state");
+        if let Some(token) = value.get("access_token").and_then(|t| t.as_str()) {
+            if token.starts_with(crate::secret_store::SEALED_PREFIX) {
+                match secret.open_token(token) {
+                    Ok(plain) => value["access_token"] = serde_json::Value::String(plain),
+                    Err(e) => panic!("open the stored access token: {e}"),
+                }
+            }
+        }
+        serde_json::from_value(value).expect("parse the stored state")
+    }
+
+    /// Seal the stored access token when encryption is on and the stored token is still plaintext, so a profile
+    /// signed in before opting in does not keep its token in plaintext until the next state write.
+    fn migrate_sealed_token(&mut self) {
+        if !self.config.encrypt_secrets {
+            return;
+        }
+        let Some(secret) = self.secret_store() else {
+            return;
+        };
+        let Some(json) = self.kv(KEY_STATE) else {
+            return;
+        };
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&json) else {
+            return;
+        };
+        let Some(token) = value.get("access_token").and_then(|t| t.as_str()) else {
+            return;
+        };
+        if token.is_empty() || token.starts_with(crate::secret_store::SEALED_PREFIX) {
+            return;
+        }
+        value["access_token"] = serde_json::Value::String(secret.seal_token(token));
+        self.put_kv(KEY_STATE, &serde_json::to_string(&value).expect("the sealed state as JSON"));
     }
 
     fn persist_seq(&self) {
@@ -1316,8 +1384,8 @@ impl BeeperStore {
             "imported" => Setup::Imported,
             other => panic!("unknown setup value {other} in {}", self.config.db_path.display()),
         });
-        if let Some(state) = self.kv_json(KEY_STATE) {
-            self.beeper_state = state;
+        if let Some(json) = self.kv(KEY_STATE) {
+            self.beeper_state = self.state_record(&json);
         }
         self.connect = crate::connect::Connect::load(self.kv(crate::connect::KEY_TOKENS), self.kv(crate::connect::KEY_CLIENTS));
         if let Some(scheduled) = self.kv_json(KEY_SCHEDULED) {
@@ -4273,6 +4341,69 @@ mod tests {
         let st = super::BeeperStore::from_config(config);
         let s = &st.beeper_state.secrets;
         assert_eq!([s.master_key, s.self_signing_key, s.user_signing_key, s.megolm_backup_key], [true, false, true, false]);
+    }
+
+    /// Serializes the tests that set `BEEPER_SECRET_PASSPHRASE`, so one test's cleanup cannot race another's read.
+    fn sealed_env_lock() -> &'static std::sync::Mutex<()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+    }
+
+    #[test]
+    fn the_access_token_is_sealed_on_write_and_opened_on_read() {
+        let _guard = sealed_env_lock().lock().unwrap();
+        std::env::set_var("BEEPER_SECRET_PASSPHRASE", "test-passphrase");
+        let mut config = crate::config::CentralConfig::new(crate::testing::temp_dir("sealed-token"), "127.0.0.1".into(), 23392, None);
+        config.encrypt_secrets = true;
+        let stored_token = {
+            let mut st = super::BeeperStore::from_config(config.clone());
+            st.beeper_state.access_token = "bp_tok_seal_test".into();
+            st.persist_state_to_sqlite();
+            let value: serde_json::Value = serde_json::from_str(&st.kv(super::KEY_STATE).expect("the stored state")).unwrap();
+            value["access_token"].as_str().expect("the stored token").to_string()
+        };
+        assert!(stored_token.starts_with(crate::secret_store::SEALED_PREFIX), "the stored token is sealed");
+        assert!(!stored_token.contains("bp_tok_seal_test"), "the plaintext is not in the stored token");
+        let st = super::BeeperStore::from_config(config);
+        assert_eq!(st.beeper_state.access_token, "bp_tok_seal_test", "the in-memory token is opened");
+        std::env::remove_var("BEEPER_SECRET_PASSPHRASE");
+    }
+
+    #[test]
+    fn a_plaintext_token_is_sealed_on_open_when_encryption_is_on() {
+        let _guard = sealed_env_lock().lock().unwrap();
+        let dir = crate::testing::temp_dir("sealed-migrate");
+        {
+            let mut off = crate::config::CentralConfig::new(dir.clone(), "127.0.0.1".into(), 23392, None);
+            off.encrypt_secrets = false;
+            let mut st = super::BeeperStore::from_config(off);
+            st.beeper_state.access_token = "bp_tok_plaintext".into();
+            st.persist_state_to_sqlite();
+        }
+        std::env::set_var("BEEPER_SECRET_PASSPHRASE", "test-passphrase");
+        let mut on = crate::config::CentralConfig::new(dir, "127.0.0.1".into(), 23392, None);
+        on.encrypt_secrets = true;
+        let st = super::BeeperStore::from_config(on);
+        assert_eq!(st.beeper_state.access_token, "bp_tok_plaintext", "the in-memory token is opened");
+        let value: serde_json::Value = serde_json::from_str(&st.kv(super::KEY_STATE).unwrap()).unwrap();
+        let token = value["access_token"].as_str().unwrap();
+        assert!(token.starts_with(crate::secret_store::SEALED_PREFIX), "the migration sealed the stored token");
+        std::env::remove_var("BEEPER_SECRET_PASSPHRASE");
+    }
+
+    #[test]
+    fn a_plaintext_token_stays_plaintext_when_encryption_is_off() {
+        let _guard = sealed_env_lock().lock().unwrap();
+        std::env::remove_var("BEEPER_SECRET_PASSPHRASE");
+        let mut config = crate::config::CentralConfig::new(crate::testing::temp_dir("sealed-off"), "127.0.0.1".into(), 23392, None);
+        config.encrypt_secrets = false;
+        let mut st = super::BeeperStore::from_config(config.clone());
+        st.beeper_state.access_token = "bp_tok_plain".into();
+        st.persist_state_to_sqlite();
+        let value: serde_json::Value = serde_json::from_str(&st.kv(super::KEY_STATE).unwrap()).unwrap();
+        assert_eq!(value["access_token"].as_str(), Some("bp_tok_plain"), "the token stays plaintext with encryption off");
+        let reopened = super::BeeperStore::from_config(config);
+        assert_eq!(reopened.beeper_state.access_token, "bp_tok_plain");
     }
 
     #[test]
