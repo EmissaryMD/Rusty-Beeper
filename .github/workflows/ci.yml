@@ -56,6 +56,21 @@ jobs:
       - uses: actions/checkout@v5
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
 
+  # CycloneDX SBOM of the whole dependency tree, regenerated on every push so a release can attach it.
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-cyclonedx
+        run: cargo install cargo-cyclonedx --locked --version 0.5.10
+      - name: Generate the SBOM
+        run: cargo cyclonedx --format json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: '**/*.cdx.json'
+
   # The project targets Linux for now. Start the macOS and Windows checks by hand from the Actions tab.
   other-os:
     if: github.event_name == 'workflow_dispatch'
