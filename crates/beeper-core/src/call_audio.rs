@@ -48,6 +48,22 @@ pub trait Codec: Send {
     fn decode(&mut self, frame: &[u8]) -> Result<Vec<f32>, String>;
 }
 
+/// The microphone's source: it provides the next frame of mono PCM samples at the call's clock rate.
+/// The UI implements it over the rodio microphone; the headless tests use a mock. `None` means the
+/// microphone is exhausted, which ends the call's audio loop.
+pub trait MicSource: Send {
+    /// The next frame of mono PCM samples, at the call's clock rate (48 kHz, [`FRAME_SAMPLES`] samples),
+    /// or `None` when the microphone is exhausted.
+    fn next_frame(&mut self) -> Result<Option<Vec<f32>>, String>;
+}
+
+/// The speaker's sink: it plays one frame of mono PCM samples at the call's clock rate. The UI
+/// implements it over the rodio speaker; the headless tests use a mock.
+pub trait SpeakerSink: Send {
+    /// Play one frame of mono PCM samples.
+    fn play(&mut self, frame: &[f32]) -> Result<(), String>;
+}
+
 /// The silent codec: a stub for the headless tests and the demo build. It encodes each frame to a
 /// fixed marker that names the frame's length, and decodes any frame back to silence of that length.
 /// The whole pipeline runs end to end with it — capture, packetization, RTP, depacketization,
@@ -252,6 +268,34 @@ impl AudioPipeline {
     }
 }
 
+/// Drive the audio of a call: capture the microphone's frames and send them to the peer, receive the
+/// peer's frames and play them. The loop alternates send and receive: each send buffers an RTP packet
+/// on the peer's track, which unblocks the peer's receive, so the two peers stay in step. It returns
+/// when the microphone source is exhausted or the remote track ends.
+///
+/// This is a single-task loop. A full real-time audio engine with independent capture and playback
+/// tasks would need the codec split into an encoder and a decoder, since [`Codec`] is shared and its
+/// methods take `&mut self`.
+pub async fn call_audio_loop(
+    pipeline: &mut AudioPipeline, remote_track: &dyn TrackRemote, mic: &mut dyn MicSource, speaker: &mut dyn SpeakerSink, payload_type: u8,
+) -> Result<(), String> {
+    loop {
+        // Capture one frame from the microphone and send it to the peer.
+        match mic.next_frame()? {
+            Some(frame) => pipeline.send(&frame, payload_type).await?,
+            // The microphone is exhausted: the call's audio is over.
+            None => return Ok(()),
+        }
+        // Receive the peer's frames and play them.
+        if !pipeline.recv(remote_track).await? {
+            return Ok(());
+        }
+        for decoded in pipeline.take_decoded() {
+            speaker.play(&decoded)?;
+        }
+    }
+}
+
 /// Resolve the payload type negotiated for the sender's codec. `write_sample` stamps it on every
 /// packet, and the peer's depacketizer matches it against the negotiated codec.
 pub async fn negotiated_payload_type(sender: &dyn RtpSender) -> Result<u8, String> {
@@ -425,6 +469,137 @@ mod tests {
         }
         assert!(!decoded.is_empty(), "B received and decoded a frame");
         assert_eq!(decoded[0].len(), FRAME_SAMPLES, "the frame is a full frame");
+
+        a.close().await;
+        b.close().await;
+    }
+
+    /// Read the next remote track off a peer's events, skipping the other events. Returns `None` when
+    /// the track does not arrive in time.
+    async fn read_track(peer: &mut CallPeer) -> Option<Arc<dyn TrackRemote>> {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        while tokio::time::Instant::now() < deadline {
+            let now = tokio::time::Instant::now();
+            match tokio::time::timeout(deadline - now, peer.events().recv()).await {
+                Ok(Some(CallPeerEvent::Track(track))) => return Some(track),
+                Ok(Some(_)) => continue,
+                Ok(None) | Err(_) => return None,
+            }
+        }
+        None
+    }
+
+    /// Drain a pipeline's decoded queue, so the audio loop starts with an empty queue: the events that
+    /// opened the remote track — the track-open event and the first RTP packet — are consumed here, so
+    /// the loop's receives line up with the peer's subsequent packets. Reads events until the track goes
+    /// quiet; it does not wait for a decoded sample, because the sample builder only pops a frame once a
+    /// later packet confirms the boundary, and that packet only arrives once the peer's loop starts.
+    async fn drain(pipeline: &mut AudioPipeline, track: &dyn TrackRemote) {
+        while let Ok(Ok(true)) = tokio::time::timeout(std::time::Duration::from_millis(200), pipeline.recv(track)).await {
+            // An event was read; keep going until the track goes quiet.
+        }
+        pipeline.take_decoded();
+    }
+
+    /// A mock microphone that provides a fixed number of frames of silence, then is exhausted.
+    struct MockMic {
+        left: usize,
+    }
+
+    impl MicSource for MockMic {
+        fn next_frame(&mut self) -> Result<Option<Vec<f32>>, String> {
+            if self.left == 0 {
+                return Ok(None);
+            }
+            self.left -= 1;
+            Ok(Some(vec![0.0; FRAME_SAMPLES]))
+        }
+    }
+
+    /// A mock speaker that records the frames it plays.
+    #[derive(Default)]
+    struct MockSpeaker {
+        played: Vec<Vec<f32>>,
+    }
+
+    impl SpeakerSink for MockSpeaker {
+        fn play(&mut self, frame: &[f32]) -> Result<(), String> {
+            self.played.push(frame.to_vec());
+            Ok(())
+        }
+    }
+
+    /// The audio loop exchanges the microphone's frames and plays the peer's frames: two peers on the
+    /// loopback each run the loop with a mock microphone and speaker, and each plays the other's two
+    /// frames. The first frame that opened each remote track is drained, so the loop plays exactly the
+    /// microphone's frames.
+    #[tokio::test]
+    async fn the_audio_loop_exchanges_frames() {
+        let mut a = CallPeer::with_ice_servers(Vec::new()).await.expect("peer A");
+        let mut b = CallPeer::with_ice_servers(Vec::new()).await.expect("peer B");
+        let mut pa = AudioPipeline::new(Box::new(SilentCodec));
+        let mut pb = AudioPipeline::new(Box::new(SilentCodec));
+        let sa = a.add_track(pa.local_track()).await.expect("A's track");
+        let sb = b.add_track(pb.local_track()).await.expect("B's track");
+        let offer = a.start_offer().await.expect("A's offer");
+        let answer = b.accept_offer(&offer).await.expect("B's answer");
+        a.accept_answer(&answer).await.expect("A accepts B's answer");
+
+        // Exchange the candidates until both peers are connected.
+        let mut a_connected = false;
+        let mut b_connected = false;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+        while !(a_connected && b_connected) {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let wait = deadline - now;
+            if let Ok(Some(ev)) = tokio::time::timeout(wait, a.events().recv()).await {
+                match ev {
+                    CallPeerEvent::Candidate(init) => b.add_remote_candidate(&init).await.expect("B adds A's candidate"),
+                    CallPeerEvent::State(RTCPeerConnectionState::Connected) => a_connected = true,
+                    _ => {}
+                }
+            }
+            if let Ok(Some(ev)) = tokio::time::timeout(wait, b.events().recv()).await {
+                match ev {
+                    CallPeerEvent::Candidate(init) => a.add_remote_candidate(&init).await.expect("A adds B's candidate"),
+                    CallPeerEvent::State(RTCPeerConnectionState::Connected) => b_connected = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(a_connected && b_connected, "both peers are connected");
+
+        // A first frame opens B's remote track and a first frame from B opens A's. Read both tracks,
+        // then drain the queued frames so the loops start with empty queues.
+        let payload_a = negotiated_payload_type(sa.as_ref()).await.expect("A's payload type");
+        let payload_b = negotiated_payload_type(sb.as_ref()).await.expect("B's payload type");
+        pa.send(&[0.0; FRAME_SAMPLES], payload_a).await.expect("A sends the first frame");
+        pb.send(&[0.0; FRAME_SAMPLES], payload_b).await.expect("B sends the first frame");
+        let a_track = read_track(&mut a).await.expect("A's remote track");
+        let b_track = read_track(&mut b).await.expect("B's remote track");
+        drain(&mut pa, a_track.as_ref()).await;
+        drain(&mut pb, b_track.as_ref()).await;
+
+        // Each peer runs the loop with a mock microphone of two frames and a mock speaker.
+        let mut mic_a = MockMic { left: 2 };
+        let mut mic_b = MockMic { left: 2 };
+        let mut spk_a = MockSpeaker::default();
+        let mut spk_b = MockSpeaker::default();
+        let (ra, rb) = tokio::join!(
+            call_audio_loop(&mut pa, a_track.as_ref(), &mut mic_a, &mut spk_a, payload_a),
+            call_audio_loop(&mut pb, b_track.as_ref(), &mut mic_b, &mut spk_b, payload_b),
+        );
+        ra.unwrap_or_else(|e| panic!("A's loop failed: {e}"));
+        rb.unwrap_or_else(|e| panic!("B's loop failed: {e}"));
+
+        // Each peer played the other's two frames.
+        assert_eq!(spk_a.played.len(), 2, "A played B's two frames");
+        assert_eq!(spk_b.played.len(), 2, "B played A's two frames");
+        assert!(spk_a.played.iter().all(|f| f.len() == FRAME_SAMPLES), "A's frames are full frames");
+        assert!(spk_b.played.iter().all(|f| f.len() == FRAME_SAMPLES), "B's frames are full frames");
 
         a.close().await;
         b.close().await;
