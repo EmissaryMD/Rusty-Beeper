@@ -1265,7 +1265,7 @@ impl BeeperGuiApp {
         let (l, p) = (&self.login, &self.pal);
         let dir = l.source.as_deref().expect("import screen has a Beeper Desktop dir").display().to_string();
         let info = format!(
-            "beeper-rs found Beeper Desktop data in\n{dir}\n\nCopy your account and chats into beeper-rs? Beeper Desktop stays unchanged."
+            "beeper-rs found Beeper Desktop data in\n{dir}\n\nCopy your chats, messages, and settings into beeper-rs? This is a one-way copy: Beeper Desktop stays unchanged and nothing is deleted. Sign in afterwards to finish the import."
         );
         column![
             Space::new().height(40),

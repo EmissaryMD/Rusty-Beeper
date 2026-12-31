@@ -276,6 +276,17 @@ fn pref_text(s: &BeeperSettings, text: &'static str, args: &[&str]) -> String {
     trs(text, &args.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
+/// The security-at-rest line of the About tab, from the store's config: whether secrets are encrypted, and whether
+/// a passphrase is available to seal them.
+fn security_summary(st: &BeeperStore) -> &'static str {
+    let status = beeper_core::secret_store::AtRestStatus::of(&st.config);
+    match (status.encrypted, status.passphrase_available) {
+        (true, true) => tr("Secrets at rest: encrypted"),
+        (true, false) => tr("Secrets at rest: encryption is on, but no passphrase is set"),
+        (false, _) => tr("Secrets at rest: not encrypted"),
+    }
+}
+
 /// Desktop's `EmojiPickerButton` of a quick reaction in Settings, which opens the emoji picker for `slot`.
 fn emoji_button<'a>(p: &Palette, glyph: El<'a>, slot: u8) -> El<'a> {
     button(glyph)
@@ -1244,7 +1255,12 @@ impl BeeperGuiApp {
             SettingsTab::Help => unreachable!("the Help tab opens the help center"),
             SettingsTab::Profile => self.profile_page(st),
             SettingsTab::About => {
-                let title = column![bold("Beeper", 19.5).color(p.text), txt(format!("v{APP_VERSION}"), 13.0).color(p.weak)].spacing(4);
+                let title = column![
+                    bold("Beeper", 19.5).color(p.text),
+                    txt(format!("v{APP_VERSION}"), 13.0).color(p.weak),
+                    txt(security_summary(st), 12.0).color(p.weak),
+                ]
+                .spacing(4);
                 let head = row![svg(LOGO.clone()).width(68).height(68), title].spacing(6).align_y(Center);
                 let links = [
                     (tr("View changelog"), UiMessage::OpenUrl(CHANGELOG_URL.into())),

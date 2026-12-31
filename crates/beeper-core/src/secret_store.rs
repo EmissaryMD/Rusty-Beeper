@@ -177,6 +177,22 @@ impl SecretStore {
     }
 }
 
+/// What the security status panel tells the user about how secrets are kept at rest.
+pub struct AtRestStatus {
+    /// Whether secrets-at-rest encryption is opted in, from `BEEPER_ENCRYPT_SECRETS`.
+    pub encrypted: bool,
+    /// Whether a passphrase is available, so the encrypted path can seal and open the token. The OS keyring is the
+    /// production source and is stubbed per platform; for now the passphrase comes from `BEEPER_SECRET_PASSPHRASE`.
+    pub passphrase_available: bool,
+}
+
+impl AtRestStatus {
+    /// The status of `config`, reading `BEEPER_SECRET_PASSPHRASE` from the environment.
+    pub fn of(config: &crate::config::CentralConfig) -> Self {
+        Self { encrypted: config.encrypt_secrets, passphrase_available: SecretStore::from_env().is_some() }
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -313,5 +329,28 @@ mod tests {
         assert_eq!(hex_decode(&hex(&bytes)).unwrap(), bytes);
         assert!(hex_decode("abc").is_none(), "an odd-length string is not hex");
         assert!(hex_decode("zz").is_none(), "a non-hex pair is not hex");
+    }
+
+    /// The status panel reads the encryption flag and the passphrase source, so all four combinations are reported.
+    #[test]
+    fn the_at_rest_status_reports_the_encryption_state() {
+        let _guard = crate::testing::secret_env_lock().lock().unwrap();
+        let mut config = crate::config::CentralConfig::new(crate::testing::temp_dir("at-rest-status"), "127.0.0.1".into(), 23392, None);
+        std::env::remove_var("BEEPER_SECRET_PASSPHRASE");
+        config.encrypt_secrets = false;
+        let s = AtRestStatus::of(&config);
+        assert!(!s.encrypted && !s.passphrase_available, "off and no passphrase");
+
+        std::env::set_var("BEEPER_SECRET_PASSPHRASE", "test-passphrase");
+        let s = AtRestStatus::of(&config);
+        assert!(!s.encrypted && s.passphrase_available, "off but a passphrase is set");
+
+        config.encrypt_secrets = true;
+        let s = AtRestStatus::of(&config);
+        assert!(s.encrypted && s.passphrase_available, "on with a passphrase");
+
+        std::env::remove_var("BEEPER_SECRET_PASSPHRASE");
+        let s = AtRestStatus::of(&config);
+        assert!(s.encrypted && !s.passphrase_available, "on but no passphrase");
     }
 }
