@@ -79,7 +79,8 @@ These are not fixed yet. Treat them as known limits when you assess the risk:
 - No OS keyring integration yet. The passphrase comes from an environment variable.
 - No SQLCipher. The database file itself is not encrypted; only the access token is sealed at rest.
 - No TLS termination in the program. Use a reverse proxy.
-- The release binaries are unsigned. Verify the `SHA256SUMS` of a release.
+- The release binaries are signed with a test minisign key. Verify the `SHA256SUMS` and the `.minisig` signature
+  of a release.
 - Google sign-in is not available. Use email.
 
 ## Disclosure

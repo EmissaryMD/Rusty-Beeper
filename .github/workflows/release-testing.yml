@@ -98,8 +98,59 @@ jobs:
             dist/*.tar.gz
             dist/*.sha256
 
-  publish:
+  sign:
     needs: [build, build-fedora]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Install minisign
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSL -o minisign.tar.gz "https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz"
+          tar -xzf minisign.tar.gz
+          sudo install "minisign-linux/$(uname -m)/minisign" /usr/local/bin/minisign
+      - name: Sign the release artifacts
+        shell: bash
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
+            echo "::warning::MINISIGN_SECRET_KEY is not set; the release carries SHA256SUMS only"
+            exit 0
+          fi
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > minisign.key
+          cd dist
+          shopt -s nullglob
+          for f in *.tar.gz *.zip; do
+            minisign -S -s ../minisign.key -m "$f"
+          done
+      - name: Verify the signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f packaging/beeper-rs-testing.pub ]; then
+            echo "::warning::packaging/beeper-rs-testing.pub is not in this tag; skipping signature verification"
+            exit 0
+          fi
+          cd dist
+          shopt -s nullglob
+          for sig in *.minisig; do
+            minisign -V -p ../packaging/beeper-rs-testing.pub -m "${sig%.minisig}" -x "$sig"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-signatures
+          path: dist/*.minisig
+          if-no-files-found: warn
+
+  publish:
+    needs: [build, build-fedora, sign]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

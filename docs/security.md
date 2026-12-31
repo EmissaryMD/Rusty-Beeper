@@ -4,7 +4,8 @@ This guide shows how to run `beeper-rs` safely on Linux. It covers the data fold
 Desktop API server, a hardened systemd user unit, SELinux and AppArmor confinement, the XDG desktop portal,
 and backups. The security policy and how to report a problem are in [`SECURITY.md`](../SECURITY.md).
 
-The release binaries are unsigned. Check the `SHA256SUMS` file of a release before you install it.
+The release binaries are signed with a test minisign key. Check the `SHA256SUMS` file and the `.minisig` signature
+of a release before you install it; the test public key is [`packaging/beeper-rs-testing.pub`](../packaging/beeper-rs-testing.pub).
 
 ## The Data Folder
 
@@ -203,6 +204,7 @@ with one of the two methods above. A generic copy can miss the WAL files or capt
 ## Checklist
 
 - [ ] The release `SHA256SUMS` match the downloaded files.
+- [ ] The release `.minisig` signatures verify: `minisign -V -p packaging/beeper-rs-testing.pub -m <file>`.
 - [ ] The data folder is on an encrypted disk.
 - [ ] `BEEPER_ENCRYPT_SECRETS=1` and a `600`-permission passphrase file are set, if you want the token sealed.
 - [ ] The API binds loopback only. Use a reverse proxy for TLS and remote access.

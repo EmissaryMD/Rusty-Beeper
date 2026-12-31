@@ -3,7 +3,8 @@
 This folder holds the packaging assets of the `beeper-rs` testing variant. The hardened deployment guide is
 [`docs/security.md`](../docs/security.md). The security policy is [`SECURITY.md`](../SECURITY.md).
 
-The release binaries are unsigned. Check the `SHA256SUMS` file of a release before you install it.
+The release binaries are signed with a test minisign key. Check the `SHA256SUMS` file and the `.minisig` signature
+of a release before you install it; see [Release signing](#release-signing).
 
 ## systemd
 
@@ -31,4 +32,21 @@ relax them if the service does not start.
 
 Flatpak, RPM, DEB, Windows MSI, and macOS `.app`/`.dmg` packaging are not included yet. They are on the
 distribution roadmap. The release workflow builds Linux, native Fedora, and Windows binaries with a
-`SHA256SUMS` file.
+`SHA256SUMS` file and a minisign signature for each artifact.
+
+## Release signing
+
+Every release artifact carries a minisign signature (`<artifact>.minisig`) beside its `SHA256SUMS` line. The
+testing variant is signed with a **test** key: a signature proves the artifact came from this repository's release
+workflow and was not modified — not that the software is safe. The test public key is
+[`beeper-rs-testing.pub`](beeper-rs-testing.pub); verify a release with:
+
+```bash
+minisign -V -p packaging/beeper-rs-testing.pub -m beeper-rs-<version>-<platform>.tar.gz
+```
+
+The workflow signs with the minisign secret key in the `MINISIGN_SECRET_KEY` repository secret, and skips signing
+(with a warning) when it is not set, so a release always carries `SHA256SUMS`. To sign your own releases, generate
+a key pair — `minisign -G -p beeper-rs.pub -s beeper-rs.key -W` (the `-W` flag stores the key without a
+passphrase so CI can use it) — add the secret key to the `MINISIGN_SECRET_KEY` secret, then commit the public key
+and point the workflow's verification step at it.

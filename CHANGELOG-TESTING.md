@@ -72,7 +72,8 @@ This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines 
 - SQLCipher/OS keyring storage for secrets is not included yet; the database remains plaintext SQLite with hardened file permissions.
 - BrowserAuth hardening, import consent UI, and the remaining security-plan PRs are not included yet.
 - No built-in TLS termination.
-- These binaries are unsigned testing artifacts. Check the published `SHA256SUMS` before use.
+- These binaries are testing artifacts signed with a test minisign key. Check the published `SHA256SUMS` and
+  the `.minisig` signature before use.
 
 ## Downloads
 
@@ -81,6 +82,6 @@ Each release archive contains the binary, this changelog, `LICENSE`, and `NOTICE
 - Linux (generic, Ubuntu-built): `beeper-rs-4.3.462-testing.1-linux-x86_64.tar.gz`
 - Fedora 45 (native): `beeper-rs-4.3.462-testing.1-fedora-x86_64.tar.gz`
 - Windows: `beeper-rs-4.3.462-testing.1-windows-x86_64.zip`
-- Checksums: `SHA256SUMS`
+- Checksums: `SHA256SUMS`; each artifact also carries a `<artifact>.minisig` signature
 
 Run `./beeper-rs --demo` or `beeper-rs.exe --demo` for an offline test account. Use `--data-dir` to choose an isolated data folder.
