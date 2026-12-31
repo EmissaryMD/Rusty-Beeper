@@ -9,8 +9,11 @@ repository.workspace = true
 [features]
 # Beeper Desktop's KLIPY API key for the GIF picker. On by default, so a `--no-default-features` build carries no
 # third-party key; see the roadmap.
-default = ["klipy"]
+default = ["klipy", "opus"]
 klipy = []
+# The Opus audio codec of a call. On by default, so the default build carries a real call codec; the
+# `opus` crate builds libopus from source (its `bundled` feature), which needs cmake and a C compiler.
+opus = ["dep:opus"]
 # The stub homeserver and bridges of `bridge_stub` and the fixtures of `testing`, for the tests of other crates.
 stub = []
 
@@ -31,6 +34,9 @@ webrtc = "0.21"
 rtc = "0.21.5"
 # The byte buffer of an RTP sample's payload.
 bytes = "1"
+# The Opus audio codec of a call. The `opus` crate builds libopus from source (its `bundled` feature),
+# so no system opus is needed; it needs cmake and a C compiler at build time.
+opus = { version = "0.4", optional = true }
 # The async event handler trait of the webrtc peer connection.
 async-trait = "0.1"
 futures-util = "0.3.34"

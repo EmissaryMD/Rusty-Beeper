@@ -84,6 +84,52 @@ impl Codec for SilentCodec {
     }
 }
 
+/// The Opus audio codec: the standard codec of a WebRTC call, wideband at 48 kHz. The `opus` crate
+/// wraps libopus, which it builds from source, so no system opus is needed. It is behind the `opus`
+/// feature, which is on by default, so the default build carries a real call codec.
+#[cfg(feature = "opus")]
+pub struct OpusCodec {
+    encoder: opus::Encoder,
+    decoder: opus::Decoder,
+}
+
+#[cfg(feature = "opus")]
+impl OpusCodec {
+    /// A codec at the Opus standard rate, 48 kHz, mono, for VoIP. The SDP represents Opus as stereo —
+    /// the way the browser and the media engine do — while the PCM is mono, which Opus carries either
+    /// way.
+    pub fn new() -> Result<Self, String> {
+        let encoder = opus::Encoder::new(48_000, opus::Channels::Mono, opus::Application::Voip).map_err(|e| e.to_string())?;
+        let decoder = opus::Decoder::new(48_000, opus::Channels::Mono).map_err(|e| e.to_string())?;
+        Ok(Self { encoder, decoder })
+    }
+}
+
+#[cfg(feature = "opus")]
+impl Codec for OpusCodec {
+    fn mime_type(&self) -> &'static str {
+        "audio/opus"
+    }
+
+    fn clock_rate(&self) -> u32 {
+        48_000
+    }
+
+    fn encode(&mut self, pcm: &[f32]) -> Result<Vec<u8>, String> {
+        // A 20 ms mono frame encodes to at most a couple of hundred bytes; 4000 is a generous capacity.
+        self.encoder.encode_vec_float(pcm, 4000).map_err(|e| e.to_string())
+    }
+
+    fn decode(&mut self, frame: &[u8]) -> Result<Vec<f32>, String> {
+        // The longest Opus frame is 60 ms (2880 samples at 48 kHz); allocate for it and truncate to
+        // the decoded length.
+        let mut out = vec![0.0; 5760];
+        let n = self.decoder.decode_float(frame, &mut out, false).map_err(|e| e.to_string())?;
+        out.truncate(n);
+        Ok(out)
+    }
+}
+
 /// Split a stream of mono PCM samples into frames of [`FRAME_SAMPLES`] samples, the last one padded
 /// with silence. The microphone is captured as a stream and framed into 20 ms packets.
 pub fn chunk(pcm: &[f32]) -> Vec<Vec<f32>> {
@@ -238,6 +284,27 @@ mod tests {
         let decoded = codec.decode(&encoded).expect("decode");
         assert_eq!(decoded.len(), FRAME_SAMPLES, "the decode returns the frame's length");
         assert!(decoded.iter().all(|s| *s == 0.0), "the decode is silence");
+    }
+
+    /// An Opus frame round-trips: the encode produces a packet, the decode returns a full frame, and
+    /// a 440 Hz tone survives the lossy codec. Three frames are encoded and decoded in order — the
+    /// first let the codec's filter bank settle, so the last decoded frame is accurate.
+    #[cfg(feature = "opus")]
+    #[test]
+    fn an_opus_frame_round_trips() {
+        let mut codec = OpusCodec::new().expect("an Opus codec");
+        let mut decoded = Vec::new();
+        for k in 0..3 {
+            let frame: Vec<f32> = (0..FRAME_SAMPLES)
+                .map(|i| ((k * FRAME_SAMPLES + i) as f32 * 440.0 * 2.0 * std::f32::consts::PI / 48_000.0).sin() * 0.5)
+                .collect();
+            let encoded = codec.encode(&frame).expect("encode");
+            assert!(!encoded.is_empty(), "the frame is encoded");
+            decoded = codec.decode(&encoded).expect("decode");
+        }
+        assert_eq!(decoded.len(), FRAME_SAMPLES, "the decode returns a full frame");
+        let rms = (decoded.iter().map(|s| s * s).sum::<f32>() / decoded.len() as f32).sqrt();
+        assert!(rms > 0.1, "the tone survived the codec: rms {rms}");
     }
 
     /// A frame that is not a silent frame is refused, so a real Opus frame is never mistaken for one.
