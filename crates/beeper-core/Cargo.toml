@@ -23,6 +23,11 @@ serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
 matrix-sdk = { version = "0.19.1", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "sqlite", "qrcode"] }
+# The WebRTC stack for 1:1 calls: the peer connection (ICE, DTLS, SRTP) and the Opus codec. The default
+# features are the Tokio runtime and the ring crypto provider, which match the rest of the app.
+webrtc = "0.21"
+# The async event handler trait of the webrtc peer connection.
+async-trait = "0.1"
 futures-util = "0.3.34"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 mime = "0.3.17"

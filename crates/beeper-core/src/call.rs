@@ -6,6 +6,18 @@
 //! signalling messages, the call state machine, and the candidates. The WebRTC peer connection, the audio
 //! and video tracks, and the UI build on it. The messages are modelled to travel as to-device events, so a
 //! 1:1 call does not write signalling into the chat timeline.
+//!
+//! # Media path: webrtc-rs, with a note for a future change
+//!
+//! The media path uses **webrtc-rs** (Apache-2.0, async on Tokio, built-in Opus) for a self-contained 1:1
+//! P2P call between two beeper-rs instances. It is the pragmatic choice: the license is compatible with
+//! this project's MIT, the crate is mature, and it needs no media server.
+//!
+//! NOTE (future change): if Beeper Desktop interop becomes a priority, the media path may move to
+//! Element's `matrix-rust-rtc`, which speaks the MatrixRTC spec (MSC4143/MSC4354) that Element Call uses.
+//! That change is deferred for two reasons: `matrix-rust-rtc` is AGPL-3.0, which conflicts with this
+//! project's MIT license without a dual-license or commercial agreement, and its media path runs through a
+//! LiveKit SFU, which needs a server. Revisit this decision before building any Element Call interop.
 
 use serde::{Deserialize, Serialize};
 
