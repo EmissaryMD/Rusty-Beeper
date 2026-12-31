@@ -11,7 +11,7 @@
 use crate::call::{Call, Candidate, End, Signal, State};
 #[cfg(feature = "opus")]
 use crate::call_audio::OpusCodec;
-use crate::call_audio::{AudioPipeline, Codec};
+use crate::call_audio::{call_audio_loop, negotiated_payload_type, AudioPipeline, Codec, MicSource, SpeakerSink};
 use crate::call_peer::{CallPeer, CallPeerEvent};
 use crate::call_signal;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,6 +19,7 @@ use std::sync::{Arc, OnceLock};
 use tokio::sync::Mutex;
 use webrtc::media_stream::track_remote::TrackRemote;
 use webrtc::peer_connection::{RTCIceCandidateInit, RTCPeerConnectionState};
+use webrtc::rtp_transceiver::RtpSender;
 
 /// The sink a call session sends its signalling through. The production sink sends the signals as to-device
 /// events over the homeserver connection; a test sink records them.
@@ -62,6 +63,14 @@ fn default_codec() -> Result<Box<dyn Codec>, String> {
     }
 }
 
+/// The audio of a call, handed off from the session to the audio loop: the pipeline, the remote track,
+/// and the payload type negotiated for the local codec. The loop owns them while the call runs.
+pub struct CallAudio {
+    pub pipeline: AudioPipeline,
+    pub remote_track: Arc<dyn TrackRemote>,
+    pub payload_type: u8,
+}
+
 /// A 1:1 call session: the state machine, the peer connection, the signalling transport, and the audio
 /// pipeline.
 pub struct CallSession {
@@ -75,17 +84,20 @@ pub struct CallSession {
     sink: Box<dyn SignalSink>,
     /// The audio pipeline: the local track that carries the microphone, the codec, and the decoded
     /// frames waiting for the speaker. The track is attached to the peer before the offer, so the offer
-    /// carries the audio m-line.
-    pipeline: AudioPipeline,
+    /// carries the audio m-line. It is moved out when the audio loop starts, so the session does not hold
+    /// it while the loop runs.
+    pipeline: Option<AudioPipeline>,
     /// The remote track, captured from the peer connection's events when it arrives, which the pipeline
     /// receives the peer's audio from.
     remote_track: Option<Arc<dyn TrackRemote>>,
+    /// The sender of the local audio track, whose negotiated payload type the samples are written with.
+    sender: Option<Arc<dyn RtpSender>>,
 }
 
 impl CallSession {
     /// A session built from its parts.
     fn new(call_id: String, call: Call, peer: CallPeer, sink: Box<dyn SignalSink>, pipeline: AudioPipeline) -> Self {
-        Self { call_id, call, peer, sink, pipeline, remote_track: None }
+        Self { call_id, call, peer, sink, pipeline: Some(pipeline), remote_track: None, sender: None }
     }
 
     /// Place a call to `peer` in `room_id`: build the peer connection, attach the audio track, offer an
@@ -93,10 +105,12 @@ impl CallSession {
     pub async fn place(client: matrix_sdk::Client, room_id: String, peer: String) -> Result<Self, String> {
         let pc = CallPeer::new().await.map_err(|e| e.to_string())?;
         let pipeline = AudioPipeline::new(default_codec()?);
-        // Attach the track before the offer, so the offer carries the audio m-line.
-        pc.add_track(pipeline.local_track()).await.map_err(|e| e.to_string())?;
+        // Attach the track before the offer, so the offer carries the audio m-line. Keep the sender: its
+        // negotiated payload type is what the samples are written with.
+        let sender = pc.add_track(pipeline.local_track()).await.map_err(|e| e.to_string())?;
         let mut session =
             CallSession::new(next_call_id(), Call::outgoing(room_id, peer.clone()), pc, Box::new(MatrixSink::new(client, peer)), pipeline);
+        session.sender = Some(sender);
         let offer = session.peer.start_offer().await.map_err(|e| e.to_string())?;
         session.call.local_sdp = Some(offer.clone());
         session.sink.send(Signal::Invite { call_id: session.call_id.clone(), offer, lifetime: None }).await?;
@@ -167,22 +181,40 @@ impl CallSession {
         self.call.state == State::Ended
     }
 
-    /// The audio pipeline of the call. The UI feeds the microphone's PCM to
-    /// [`send`](AudioPipeline::send) and drains the decoded frames with
+    /// The audio pipeline of the call, if the audio loop has not taken it. The UI feeds the microphone's
+    /// PCM to [`send`](AudioPipeline::send) and drains the decoded frames with
     /// [`take_decoded`](AudioPipeline::take_decoded) to play them.
-    pub fn pipeline(&self) -> &AudioPipeline {
-        &self.pipeline
+    pub fn pipeline(&self) -> Option<&AudioPipeline> {
+        self.pipeline.as_ref()
     }
 
-    /// The audio pipeline, mutably, for the UI to drive the send and receive loop.
-    pub fn pipeline_mut(&mut self) -> &mut AudioPipeline {
-        &mut self.pipeline
+    /// The audio pipeline, mutably, for the UI to drive the send and receive loop, if the audio loop has
+    /// not taken it.
+    pub fn pipeline_mut(&mut self) -> Option<&mut AudioPipeline> {
+        self.pipeline.as_mut()
     }
 
     /// The remote track, captured from the peer connection's events when it arrives. The pipeline
     /// receives the peer's audio from it with [`recv`](AudioPipeline::recv).
     pub fn remote_track(&self) -> Option<&Arc<dyn TrackRemote>> {
         self.remote_track.as_ref()
+    }
+
+    /// Take the audio of the call so the audio loop can own it: the pipeline, the remote track, and the
+    /// payload type negotiated for the local codec. Returns `None` when the call has no audio yet — the
+    /// remote track has not arrived, the payload type is not negotiated, or the audio was already taken.
+    /// The preconditions are checked before the pipeline is moved out, so a failed handoff leaves the
+    /// session untouched.
+    pub async fn take_audio(&mut self) -> Option<CallAudio> {
+        let remote_track = self.remote_track.clone()?;
+        let payload_type = match self.sender.as_ref() {
+            // `sender` is `&Arc<dyn RtpSender>`; deref the Arc explicitly, as the compiler does not apply
+            // the coercion from `&Arc<dyn RtpSender>` to `&dyn RtpSender` here.
+            Some(sender) => negotiated_payload_type(&**sender).await.ok()?,
+            None => return None,
+        };
+        let pipeline = self.pipeline.take()?;
+        Some(CallAudio { pipeline, remote_track, payload_type })
     }
 
     /// Read the peer connection's events: capture the remote track, and send the gathered candidates to the
@@ -245,9 +277,11 @@ pub async fn accept_call(client: matrix_sdk::Client, room_id: String, peer: Stri
     }
     let pc = CallPeer::new().await.map_err(|e| e.to_string())?;
     let pipeline = AudioPipeline::new(default_codec()?);
-    // Attach the track before the answer, so the answer carries the audio m-line.
-    pc.add_track(pipeline.local_track()).await.map_err(|e| e.to_string())?;
+    // Attach the track before the answer, so the answer carries the audio m-line. Keep the sender: its
+    // negotiated payload type is what the samples are written with.
+    let sender = pc.add_track(pipeline.local_track()).await.map_err(|e| e.to_string())?;
     let mut session = CallSession::new(call_id, Call::idle(room_id, peer.clone()), pc, Box::new(MatrixSink::new(client, peer)), pipeline);
+    session.sender = Some(sender);
     session.call.apply(Signal::Invite { call_id: session.call_id.clone(), offer, lifetime: None }).map_err(|e| e.to_string())?;
     *guard = Some(session);
     Ok(())
@@ -279,6 +313,30 @@ pub async fn end_call() -> Result<(), String> {
         }
         None => Err("There is no call in progress".to_string()),
     }
+}
+
+/// Take the audio of the current call and drive it in a background task: the pipeline sends the
+/// microphone's frames to the peer and plays the peer's frames. The task ends when the microphone is
+/// exhausted or the call ends — the peer closing ends the remote track, which ends the loop. The
+/// microphone and speaker are provided by the UI over the audio devices; they are dropped, and so stop,
+/// when the task ends.
+pub async fn start_call_audio(mic: Box<dyn MicSource>, speaker: Box<dyn SpeakerSink>) -> Result<(), String> {
+    let audio = {
+        let mut guard = session().lock().await;
+        let session = guard.as_mut().ok_or("There is no call in progress")?;
+        session.take_audio().await
+    };
+    let audio = audio.ok_or("The call has no audio: the remote track has not arrived or the audio was already taken")?;
+    tokio::spawn(async move {
+        let CallAudio { mut pipeline, remote_track, payload_type } = audio;
+        let mut mic = mic;
+        let mut speaker = speaker;
+        if let Err(e) = call_audio_loop(&mut pipeline, &*remote_track, mic.as_mut(), speaker.as_mut(), payload_type).await {
+            // The call ending is the normal way the loop ends; anything else is worth a note.
+            eprintln!("the call audio loop ended: {e}");
+        }
+    });
+    Ok(())
 }
 
 #[cfg(test)]
@@ -337,10 +395,21 @@ mod tests {
     async fn a_session_offers_an_audio_track() {
         let (session, _sink) = session(Role::Caller, State::OutgoingRinging).await;
         // Attach the pipeline's track to the peer connection, as `place` does.
-        session.peer.add_track(session.pipeline().local_track()).await.expect("the track is attached");
+        let track = session.pipeline().expect("a pipeline").local_track();
+        session.peer.add_track(track).await.expect("the track is attached");
         let offer = session.peer.start_offer().await.expect("an offer");
         assert!(offer.contains("m=audio"), "the offer carries an audio m-line: {offer}");
         assert!(offer.to_lowercase().contains("opus"), "the m-line names the Opus codec: {offer}");
+    }
+
+    /// A session hands its audio to the audio loop with `take_audio`. Before the remote track arrives — the
+    /// call is not connected — there is no audio to hand off, and the pipeline is left in place.
+    #[tokio::test]
+    async fn a_session_takes_its_audio() {
+        let (mut session, _sink) = session(Role::Caller, State::Connecting).await;
+        // No remote track yet: the call has no audio to hand off, and the pipeline is not disturbed.
+        assert!(session.take_audio().await.is_none(), "there is no audio before the remote track arrives");
+        assert!(session.pipeline().is_some(), "the pipeline is still held");
     }
 
     /// A session places a call: it offers an SDP and sends the invite carrying the offer.
