@@ -28,11 +28,38 @@ writable paths. It drops capabilities, blocks new privileges, and makes the file
 [`docs/security.md`](../docs/security.md) for the meaning of each directive and for the order in which to
 relax them if the service does not start.
 
-## Other Formats
+## Packaging formats
 
-Flatpak, RPM, DEB, Windows MSI, and macOS `.app`/`.dmg` packaging are not included yet. They are on the
-distribution roadmap. The release workflow builds Linux, native Fedora, and Windows binaries with a
-`SHA256SUMS` file and a minisign signature for each artifact.
+`build.sh` builds the Linux packages from the working tree into `dist/`:
+
+```bash
+packaging/build.sh          # rpm + deb
+packaging/build.sh rpm      # rpm only
+packaging/build.sh deb      # deb only
+```
+
+| Format | Asset | Install |
+|---|---|---|
+| RPM | `rpm/beeper-rs.spec` | `sudo rpm -Uvh dist/beeper-rs-<version>*.rpm` (Fedora/RHEL) |
+| DEB | `deb/DEBIAN/` | `sudo dpkg -i dist/beeper-rs_<version>_amd64.deb` (Debian/Ubuntu) |
+| Flatpak | `flatpak/io.github.emissarymd.beeper_rs.yml` | `flatpak-builder --repo=.repo flatpak/io.github.emissarymd.beeper_rs.yml build && flatpak --user install .repo io.github.emissarymd.beeper_rs` |
+
+The RPM and DEB install the binary to `/usr/bin/beeper-rs`, the shared desktop entry
+(`beeper-rs.desktop`) to `/usr/share/applications`, and Beeper's trademarked logo (kept for
+interoperability, see `NOTICE`) under the project's own name in the hicolor icon directory.
+All three keep the app's data in its own folder and are never granted write access to the
+Beeper Desktop folder. The Flatpak sandbox confines the app to its own XDG folders.
+
+The build script builds the binary once and reuses it for the RPM (through the spec's
+`--with prebuilt` path) and the DEB, so a local run does not invoke cargo inside rpmbuild.
+For a fully reproducible RPM, run the spec in its default source mode (cargo inside rpmbuild),
+which is what a distribution build uses.
+
+**Not included yet:** Windows MSI/winget and macOS `.app`/`.dmg`. Both need accounts I do not
+have — macOS Hardened Runtime and notarization require an Apple Developer account, and a winget
+submission requires a Microsoft Partner Center account — so they are documented rather than
+guessed. The release workflow keeps producing signed `tar.gz`/`zip` archives with `SHA256SUMS`
+until then. See [Release signing](#release-signing).
 
 ## Release signing
 
