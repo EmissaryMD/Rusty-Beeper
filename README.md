@@ -16,6 +16,15 @@ This fork publishes tagged testing variants from `EmissaryMD/beeper-rs`. These a
 - On first start, if Beeper Desktop data is available, the setup window asks "Copy from Beeper Desktop" or "Start Fresh". To copy, `beeper-rs` reads a temporary snapshot of `index.db` and `account.db` (with their WAL files). It reads the chats, the participants, the messages, the room keys, the key backup key, and the cross-signing keys. Then you sign in, and `beeper-rs` gets its own device. Beeper Desktop keeps its device and its files. After the sign-in, `beeper-rs` saves the copied data and signs its new device with the copied cross-signing key, so no other verification is necessary. If the import fails, the window shows the error and nothing changes.
 - Earlier builds used a `BeeperRs` directory. On start, `beeper-rs` moves `beeper-rs.db` and `media/` from `BeeperRs` to `beeper-rs` and deletes `BeeperRs`, which also removes the old copy of the Beeper Desktop database.
 
+## Security and Packaging
+
+`beeper-rs` keeps its data in an isolated folder and never writes to the Beeper Desktop folder. The access
+token is stored in plaintext by default. You can opt in to sealing it with a passphrase. The Desktop API
+listens on loopback only. See [`SECURITY.md`](SECURITY.md) for how to report a problem, and
+[`docs/security.md`](docs/security.md) for the hardened deployment guide: a hardened systemd user unit,
+SELinux and AppArmor confinement, the XDG desktop portal, and consistent backups. The packaging assets are in
+[`packaging/`](packaging/).
+
 ## Sign-In
 
 - When no Beeper session is available, `beeper-rs` opens the Beeper sign-in window: "Continue with Email", the email screen, the six-digit code screen, "Resend", and "Pick a Username" for new accounts.
