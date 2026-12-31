@@ -32,6 +32,7 @@ pub mod net;
 pub mod platform;
 pub mod prefs;
 pub mod search;
+pub mod secret_store;
 pub mod security;
 pub mod storage;
 pub mod store;
