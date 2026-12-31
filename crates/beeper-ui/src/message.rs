@@ -4844,11 +4844,17 @@ pub(crate) mod tests {
     fn a_date_near_the_next_day_floats_pushed_up_like_desktop() {
         let mut app = crate::fuzz::demo_app("date-pushed");
         let _ = app.update(UiMessage::SelectChat("!note_self:beeper.com".into()));
+        // The date pill of the day of the note chat's last message, whose label depends on today's year, so the test reads
+        // the timestamp from the store rather than a frozen weekday string.
+        let pill_label = {
+            let st = app.store.read();
+            day_label(st.timeline(crate::NOTE_CHAT_ID).last().expect("the note chat has a message").timestamp.as_str())
+        };
         // The rows of the timeline with a pixel other than the background where the dates are, after a first frame.
         let inked = |app: &mut BeeperGuiApp, h: f32| {
             app.pane.size = Size::new(900.0, h);
             let mut sim = iced_test::Simulator::with_size(Default::default(), app.pane.size, app.view_conversation());
-            let pill = sim.find("Wed, Oct 14").expect("the date").bounds();
+            let pill = sim.find(pill_label.as_str()).expect("the date").bounds();
             let _ = sim.simulate([iced::Event::Window(window::Event::RedrawRequested(std::time::Instant::now()))]);
             drop(sim);
             let shot = pixels(&mut iced_test::Simulator::with_size(Default::default(), app.pane.size, app.view_conversation()));

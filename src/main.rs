@@ -66,7 +66,7 @@ const COMMANDS: [(&str, Command, &str); 4] = [
     ("help", Command::Help, "Show this help"),
     ("info", Command::Info, "Print /v1/info from the server at --host and --port"),
     ("serve", Command::Serve, "Run only the Desktop API server (the app runs it only when Enable Desktop API is on)"),
-    ("update", Command::Update, "Check the fork's releases for a newer testing release; --apply installs it over the running binary"),
+    ("update", Command::Update, "Check the fork's releases for a newer testing release; --apply installs it"),
 ];
 
 type Set = fn(&mut Args, &str) -> Result<(), String>;
@@ -94,7 +94,7 @@ const FLAGS: [(&[&str], bool, &str, Set); 12] = [
         Ok(a.domain = Some(domain.ok_or(format!("Expected --server-env={v} to be one of: {names}"))?))
     }),
     (&["--apply"], false, "Install the newer testing release over the running binary (update only)", |a, _| Ok(a.update_apply = true)),
-    (&["--api"], true, "The releases endpoint to check, which the tests point at a local server (update only)", |a, v| Ok(a.update_api = Some(v.into()))),
+    (&["--api"], true, "The releases endpoint to check (update only)", |a, v| Ok(a.update_api = Some(v.into()))),
 ];
 
 fn flag(name: &str) -> Option<&'static (&'static [&'static str], bool, &'static str, Set)> {
