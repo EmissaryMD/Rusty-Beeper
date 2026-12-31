@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 
 [features]
+# Beeper Desktop's KLIPY API key for the GIF picker. On by default, so a `--no-default-features` build carries no
+# third-party key; see the roadmap.
+default = ["klipy"]
+klipy = []
 # The stub homeserver and bridges of `bridge_stub` and the fixtures of `testing`, for the tests of other crates.
 stub = []
 
