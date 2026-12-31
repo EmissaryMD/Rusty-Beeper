@@ -8,13 +8,17 @@
 //! The media path is webrtc-rs (Apache-2.0). See the note in [`crate::call`] about a future move to Element's
 //! `matrix-rust-rtc` for Beeper Desktop interop.
 
-use crate::call::{Call, End, Signal, State};
-use crate::call_peer::CallPeer;
+use crate::call::{Call, Candidate, End, Signal, State};
+#[cfg(feature = "opus")]
+use crate::call_audio::OpusCodec;
+use crate::call_audio::{AudioPipeline, Codec};
+use crate::call_peer::{CallPeer, CallPeerEvent};
 use crate::call_signal;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::Mutex;
-use webrtc::peer_connection::RTCIceCandidateInit;
+use webrtc::media_stream::track_remote::TrackRemote;
+use webrtc::peer_connection::{RTCIceCandidateInit, RTCPeerConnectionState};
 
 /// The sink a call session sends its signalling through. The production sink sends the signals as to-device
 /// events over the homeserver connection; a test sink records them.
@@ -44,7 +48,22 @@ impl SignalSink for MatrixSink {
     }
 }
 
-/// A 1:1 call session: the state machine, the peer connection, and the signalling transport.
+/// The default codec of a call: Opus when the `opus` feature is on (the default), the silent stub
+/// otherwise. The silent stub is what the headless tests and the demo build use, so the whole pipeline
+/// runs end to end without a real codec.
+fn default_codec() -> Result<Box<dyn Codec>, String> {
+    #[cfg(feature = "opus")]
+    {
+        Ok(Box::new(OpusCodec::new()?))
+    }
+    #[cfg(not(feature = "opus"))]
+    {
+        Ok(Box::new(crate::call_audio::SilentCodec))
+    }
+}
+
+/// A 1:1 call session: the state machine, the peer connection, the signalling transport, and the audio
+/// pipeline.
 pub struct CallSession {
     /// The id of the call, which the signals carry.
     call_id: String,
@@ -54,22 +73,30 @@ pub struct CallSession {
     peer: CallPeer,
     /// The sink the signalling is sent through.
     sink: Box<dyn SignalSink>,
+    /// The audio pipeline: the local track that carries the microphone, the codec, and the decoded
+    /// frames waiting for the speaker. The track is attached to the peer before the offer, so the offer
+    /// carries the audio m-line.
+    pipeline: AudioPipeline,
+    /// The remote track, captured from the peer connection's events when it arrives, which the pipeline
+    /// receives the peer's audio from.
+    remote_track: Option<Arc<dyn TrackRemote>>,
 }
 
 impl CallSession {
     /// A session built from its parts.
-    fn new(call_id: String, call: Call, peer: CallPeer, sink: Box<dyn SignalSink>) -> Self {
-        Self { call_id, call, peer, sink }
+    fn new(call_id: String, call: Call, peer: CallPeer, sink: Box<dyn SignalSink>, pipeline: AudioPipeline) -> Self {
+        Self { call_id, call, peer, sink, pipeline, remote_track: None }
     }
 
-    /// Place a call to `peer` in `room_id`: build the peer connection, offer an SDP, and send the invite.
+    /// Place a call to `peer` in `room_id`: build the peer connection, attach the audio track, offer an
+    /// SDP, and send the invite.
     pub async fn place(client: matrix_sdk::Client, room_id: String, peer: String) -> Result<Self, String> {
-        let mut session = CallSession::new(
-            next_call_id(),
-            Call::outgoing(room_id, peer.clone()),
-            CallPeer::new().await.map_err(|e| e.to_string())?,
-            Box::new(MatrixSink::new(client, peer)),
-        );
+        let pc = CallPeer::new().await.map_err(|e| e.to_string())?;
+        let pipeline = AudioPipeline::new(default_codec()?);
+        // Attach the track before the offer, so the offer carries the audio m-line.
+        pc.add_track(pipeline.local_track()).await.map_err(|e| e.to_string())?;
+        let mut session =
+            CallSession::new(next_call_id(), Call::outgoing(room_id, peer.clone()), pc, Box::new(MatrixSink::new(client, peer)), pipeline);
         let offer = session.peer.start_offer().await.map_err(|e| e.to_string())?;
         session.call.local_sdp = Some(offer.clone());
         session.sink.send(Signal::Invite { call_id: session.call_id.clone(), offer, lifetime: None }).await?;
@@ -139,6 +166,49 @@ impl CallSession {
     pub fn ended(&self) -> bool {
         self.call.state == State::Ended
     }
+
+    /// The audio pipeline of the call. The UI feeds the microphone's PCM to
+    /// [`send`](AudioPipeline::send) and drains the decoded frames with
+    /// [`take_decoded`](AudioPipeline::take_decoded) to play them.
+    pub fn pipeline(&self) -> &AudioPipeline {
+        &self.pipeline
+    }
+
+    /// The audio pipeline, mutably, for the UI to drive the send and receive loop.
+    pub fn pipeline_mut(&mut self) -> &mut AudioPipeline {
+        &mut self.pipeline
+    }
+
+    /// The remote track, captured from the peer connection's events when it arrives. The pipeline
+    /// receives the peer's audio from it with [`recv`](AudioPipeline::recv).
+    pub fn remote_track(&self) -> Option<&Arc<dyn TrackRemote>> {
+        self.remote_track.as_ref()
+    }
+
+    /// Read the peer connection's events: capture the remote track, and send the gathered candidates to the
+    /// peer. Returns the latest connection state, if any. The UI drives the audio pipeline alongside this:
+    /// send the microphone's frames, receive the remote track's frames, and play the decoded frames.
+    pub async fn pump_peer_events(&mut self) -> Result<Option<RTCPeerConnectionState>, String> {
+        let mut state = None;
+        let mut candidates = Vec::new();
+        while let Ok(ev) = self.peer.events().try_recv() {
+            match ev {
+                CallPeerEvent::Candidate(init) => candidates.push(Candidate {
+                    foundation: None,
+                    candidate: init.candidate.clone(),
+                    sdp_mid: init.sdp_mid.clone(),
+                    sdp_mline_index: init.sdp_mline_index.map(|i| i as u32),
+                }),
+                CallPeerEvent::State(s) => state = Some(s),
+                CallPeerEvent::Track(track) => self.remote_track = Some(track),
+                CallPeerEvent::Gathering(_) => {}
+            }
+        }
+        if !candidates.is_empty() {
+            self.sink.send(Signal::Candidates { call_id: self.call_id.clone(), candidates }).await?;
+        }
+        Ok(state)
+    }
 }
 
 /// A call id unique within this process, so the peers never mistake two calls for one.
@@ -166,18 +236,18 @@ pub async fn place_call(client: matrix_sdk::Client, room_id: String, peer: Strin
 }
 
 /// Accept an incoming call: build the callee session from the invite. The call starts in the idle state, and the
-/// invite transitions it to ringing.
+/// invite transitions it to ringing. The audio track is attached before the answer, so the answer carries the
+/// audio m-line.
 pub async fn accept_call(client: matrix_sdk::Client, room_id: String, peer: String, call_id: String, offer: String) -> Result<(), String> {
     let mut guard = session().lock().await;
     if guard.is_some() {
         return Err("There is already a call in progress".to_string());
     }
-    let mut session = CallSession::new(
-        call_id,
-        Call::idle(room_id, peer.clone()),
-        CallPeer::new().await.map_err(|e| e.to_string())?,
-        Box::new(MatrixSink::new(client, peer)),
-    );
+    let pc = CallPeer::new().await.map_err(|e| e.to_string())?;
+    let pipeline = AudioPipeline::new(default_codec()?);
+    // Attach the track before the answer, so the answer carries the audio m-line.
+    pc.add_track(pipeline.local_track()).await.map_err(|e| e.to_string())?;
+    let mut session = CallSession::new(call_id, Call::idle(room_id, peer.clone()), pc, Box::new(MatrixSink::new(client, peer)), pipeline);
     session.call.apply(Signal::Invite { call_id: session.call_id.clone(), offer, lifetime: None }).map_err(|e| e.to_string())?;
     *guard = Some(session);
     Ok(())
@@ -215,6 +285,7 @@ pub async fn end_call() -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::call::{Candidate, Role};
+    use crate::call_audio::SilentCodec;
     use std::sync::{Arc, Mutex};
 
     /// A sink that records the signals it is sent, so a test can read them back.
@@ -241,7 +312,8 @@ mod tests {
         }
     }
 
-    /// A session with a loopback peer connection (host candidates only) and a mock sink.
+    /// A session with a loopback peer connection (host candidates only), a silent codec pipeline, and a mock
+    /// sink.
     async fn session(role: Role, state: State) -> (CallSession, MockSink) {
         let sink = MockSink::new();
         let mut call = match role {
@@ -254,8 +326,21 @@ mod tests {
             call,
             CallPeer::with_ice_servers(Vec::new()).await.expect("a peer connection"),
             Box::new(sink.clone()),
+            AudioPipeline::new(Box::new(SilentCodec)),
         );
         (session, sink)
+    }
+
+    /// A session's offer carries an audio m-line: the pipeline's track is attached to the peer connection, as
+    /// `place` and `accept_call` do, so the peer can answer with audio.
+    #[tokio::test]
+    async fn a_session_offers_an_audio_track() {
+        let (session, _sink) = session(Role::Caller, State::OutgoingRinging).await;
+        // Attach the pipeline's track to the peer connection, as `place` does.
+        session.peer.add_track(session.pipeline().local_track()).await.expect("the track is attached");
+        let offer = session.peer.start_offer().await.expect("an offer");
+        assert!(offer.contains("m=audio"), "the offer carries an audio m-line: {offer}");
+        assert!(offer.to_lowercase().contains("opus"), "the m-line names the Opus codec: {offer}");
     }
 
     /// A session places a call: it offers an SDP and sends the invite carrying the offer.
