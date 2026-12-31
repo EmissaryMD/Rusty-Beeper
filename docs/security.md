@@ -6,6 +6,8 @@ and backups. The security policy and how to report a problem are in [`SECURITY.m
 
 The release binaries are signed with a test minisign key. Check the `SHA256SUMS` file and the `.minisig` signature
 of a release before you install it; the test public key is [`packaging/beeper-rs-testing.pub`](../packaging/beeper-rs-testing.pub).
+The app's self-updater verifies the same signature and `SHA256SUMS` line against the embedded test key before it
+installs a release, so an update that does not verify is never installed.
 
 ## The Data Folder
 

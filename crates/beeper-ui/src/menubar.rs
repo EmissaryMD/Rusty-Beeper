@@ -37,8 +37,7 @@ fn role(label: &str, keys: &str, msg: UiMessage) -> Item {
 }
 
 impl BeeperGuiApp {
-    /// Desktop's `menubar` template, without what beeper-rs has nothing for: Check for Updates and the roles of macOS
-    /// only.
+    /// Desktop's `menubar` template, without the roles of macOS only.
     pub(crate) fn menus(&self) -> Vec<(String, Vec<Item>)> {
         let st = self.store.read();
         let hotkey = |label: &str, name: &'static str| {
@@ -114,6 +113,8 @@ impl BeeperGuiApp {
             role("Bring All to Front", "", UiMessage::Noop),
         ];
         let mut help = vec![
+            plain(tr("Check for Updates").into(), UiMessage::CheckUpdates),
+            None,
             hotkey(tr("Report a Problem"), "Report a Problem"),
             url(trf("Open %s Help", &[&"Beeper"]), "https://help.beeper.com/?ref=desktop-app"),
             None,

@@ -43,5 +43,6 @@ pub mod storage;
 pub mod store;
 #[cfg(any(test, feature = "stub"))]
 pub mod testing;
+pub mod update;
 
 pub use error::Error;

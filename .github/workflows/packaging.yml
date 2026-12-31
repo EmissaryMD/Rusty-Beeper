@@ -30,6 +30,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev rpm
       - name: Build the RPM
         run: packaging/build.sh rpm
+        env:
+          BEEPER_RS_RELEASE_TAG: ${{ github.ref_name }}
       - uses: actions/upload-artifact@v4
         with:
           name: rpm
@@ -48,6 +50,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev
       - name: Build the DEB
         run: packaging/build.sh deb
+        env:
+          BEEPER_RS_RELEASE_TAG: ${{ github.ref_name }}
       - uses: actions/upload-artifact@v4
         with:
           name: deb

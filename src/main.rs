@@ -35,6 +35,7 @@ enum Command {
     Info,
     Help,
     Version,
+    Update,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -53,14 +54,19 @@ struct Args {
     link: Option<String>,
     /// Chromium's `--ozone-platform` or `--ozone-platform-hint` of Desktop: `x11`, `wayland` or `auto`.
     ozone: Option<String>,
+    /// Installs the newer testing release over the running binary (`update` only).
+    update_apply: bool,
+    /// The releases endpoint to check (`update` only, for the tests).
+    update_api: Option<String>,
     /// The first switch that no flag knows. Chromium ignores it for the app, and oclif rejects it for a command.
     unknown: Option<String>,
 }
 
-const COMMANDS: [(&str, Command, &str); 3] = [
+const COMMANDS: [(&str, Command, &str); 4] = [
     ("help", Command::Help, "Show this help"),
     ("info", Command::Info, "Print /v1/info from the server at --host and --port"),
     ("serve", Command::Serve, "Run only the Desktop API server (the app runs it only when Enable Desktop API is on)"),
+    ("update", Command::Update, "Check the fork's releases for a newer testing release; --apply installs it over the running binary"),
 ];
 
 type Set = fn(&mut Args, &str) -> Result<(), String>;
@@ -69,7 +75,7 @@ type Set = fn(&mut Args, &str) -> Result<(), String>;
 /// help. Desktop's launchers give a value as `--name=value`, and people give it as `--name value`. Both are valid.
 #[rustfmt::skip]
 #[expect(clippy::unit_arg, reason = "a setter assigns the field in its `Ok`")]
-const FLAGS: [(&[&str], bool, &str, Set); 10] = [
+const FLAGS: [(&[&str], bool, &str, Set); 12] = [
     (&["-h", "--help"], false, "Show this help", |a, _| Ok(a.command = Command::Help)),
     (&["-V", "--version"], false, "Show the version", |a, _| Ok(a.command = Command::Version)),
     (&["--data-dir"], true, "Data folder (default: beeper-rs[-<profile>] in the config folder)", |a, v| Ok(a.data_dir = Some(v.into()))),
@@ -87,6 +93,8 @@ const FLAGS: [(&[&str], bool, &str, Set); 10] = [
         let domain = SERVER_ENVS.iter().find(|e| e.0 == v).map(|e| e.1);
         Ok(a.domain = Some(domain.ok_or(format!("Expected --server-env={v} to be one of: {names}"))?))
     }),
+    (&["--apply"], false, "Install the newer testing release over the running binary (update only)", |a, _| Ok(a.update_apply = true)),
+    (&["--api"], true, "The releases endpoint to check, which the tests point at a local server (update only)", |a, v| Ok(a.update_api = Some(v.into()))),
 ];
 
 fn flag(name: &str) -> Option<&'static (&'static [&'static str], bool, &'static str, Set)> {
@@ -327,18 +335,19 @@ fn main() {
     }
     let env = |key: &str, flag: &str| std::env::var(key).ok().map(|v| format!("{flag}={v}"));
     let argv = [env("BEEPER_PAS_HOST", "--host"), env("BEEPER_PAS_PORT", "--port")].into_iter().flatten();
-    let Args { command, host: launch_host, port, profile, data_dir, domain, demo, allow_remote, link, ozone, .. } =
-        parse(argv.chain(std::env::args().skip(1))).unwrap_or_else(|(error, code)| {
-            match code {
-                127 => drop(cli::not_a_command(&error, None)),
-                _ => eprintln!("Error: {error}\nSee more help with --help\n\n{USAGE}"),
-            }
-            std::process::exit(code)
-        });
+    let Args {
+        command, host: launch_host, port, profile, data_dir, domain, demo, allow_remote, link, ozone, update_apply, update_api, ..
+    } = parse(argv.chain(std::env::args().skip(1))).unwrap_or_else(|(error, code)| {
+        match code {
+            127 => drop(cli::not_a_command(&error, None)),
+            _ => eprintln!("Error: {error}\nSee more help with --help\n\n{USAGE}"),
+        }
+        std::process::exit(code)
+    });
     match command {
         Command::Help => return println!("{}", help()),
         Command::Version => return println!("{}", version()),
-        Command::Gui | Command::Serve | Command::Info => {}
+        Command::Gui | Command::Serve | Command::Info | Command::Update => {}
     }
     // The CLI's managed targets: Beeper Server serves headless in `BEEPER_SERVER_DATA_DIR`, and Desktop reads
     // `BEEPER_PROFILE` and `BEEPER_USER_DATA_DIR`.
@@ -376,6 +385,26 @@ fn main() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(workers).enable_all().build();
     // The GUI, the Desktop API and Matrix share this runtime until the process exits.
     let rt: &'static tokio::runtime::Runtime = Box::leak(Box::new(rt.expect("build tokio runtime")));
+    // The updater runs without a store, a display, or a sign-in: it reads the fork's releases, verifies the
+    // minisign signature, and replaces the binary. The demo never reaches the network, so it does not check.
+    if let Command::Update = command {
+        if demo {
+            eprintln!("Demo mode: update checks are disabled");
+            return;
+        }
+        match rt.block_on(beeper_core::update::check_and_install(update_apply, update_api.as_deref())) {
+            Ok(beeper_core::update::UpdateOutcome::UpToDate(v)) => println!("Up to date: {v} is the newest testing release."),
+            Ok(beeper_core::update::UpdateOutcome::Available(c)) => {
+                println!("Update available: {} — run `{BIN} update --apply` to install it.", c.tag)
+            }
+            Ok(beeper_core::update::UpdateOutcome::Applied(c)) => println!("Installed {} — relaunch {BIN} to run it.", c.tag),
+            Err(e) => {
+                eprintln!("Update failed: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let Command::Info = command {
         let client = BeeperClient::new(format!("http://{host}:{}", ports.start()), "");
         match rt.block_on(client.call("GET", "/v1/info", None)) {

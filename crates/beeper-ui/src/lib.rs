@@ -306,6 +306,20 @@ pub enum UiMessage {
     Confetti,
     /// Desktop's `toggleRedactedMode`: "Redact names and pictures" and "Unredact names and pictures".
     ToggleRedacted,
+    /// Desktop's Help menu "Check for Updates": the updater checks the fork's testing releases.
+    CheckUpdates,
+    /// The result of the check the user asked for: the toast names the newer release with its install and skip
+    /// buttons, says the app is up to date, or names the error.
+    UpdateChecked(Result<beeper_core::update::UpdateOutcome, beeper_core::update::UpdateError>),
+    /// The result of the silent check at boot: it shows only a newer release the user has not skipped, and never
+    /// an error.
+    BootUpdateChecked(Result<beeper_core::update::UpdateOutcome, beeper_core::update::UpdateError>),
+    /// Install the newer release the last check found over the running binary, and relaunch into it.
+    InstallUpdate,
+    /// The result of an install: the app relaunches into the new binary, or the toast names the error.
+    UpdateInstalled(Result<beeper_core::update::UpdateOutcome, beeper_core::update::UpdateError>),
+    /// Do not offer the release the last check found again.
+    SkipUpdate,
     /// Desktop's GIF and sticker picker: the GIF search, the sticker packs, and the picked media for the composer.
     Gifs(gifs::Msg),
     /// Desktop's chat reminders: Remind me, If no reply, the due reminders and the Reminders list.
@@ -3147,6 +3161,8 @@ pub struct BeeperGuiApp {
     muted: bool,
     /// The text of Desktop's toast with a "Relaunch app" button, after a change that needs a relaunch.
     relaunch_toast: Option<&'static str>,
+    /// The newer release the last update check found: the toast offers it, and Skip dismisses it.
+    pending_update: Option<beeper_core::update::UpdateCheck>,
     /// "Quit Beeper when closing the main window" as it was at launch: Desktop's main process reads `quit_on_close`
     /// from the user config once, so a change takes effect after a relaunch.
     quit_on_close: bool,
@@ -3398,7 +3414,7 @@ impl BeeperGuiApp {
             select_mode, selection_menu, show_command_palette, settings_query, settings_slider, settings_focus,
             settings_search_on, settings_pick, pref_flash, networks, app_qr, integrations, token_ask, account_page,
             quick_look_target, quick_open, hovered_chat, hover_at, unhovered, flash, typing_shown, typing, status_banner, in_call, muted,
-            relaunch_toast, key_banner_closed, toast, older_toasts, nudges, confetti, redacted, toast_dismissals, undo_stack, undo_note,
+            relaunch_toast, pending_update, key_banner_closed, toast, older_toasts, nudges, confetti, redacted, toast_dismissals, undo_stack, undo_note,
             pill_hover, sticky_banner, mobile_apps_toast, rail_float, sidebar_slide, dragging, rail_hover,
             header_hover, menu_bar, alt_alone, pin_hover, pin_drag, pin_slides, key_sort, user_hover, rail_drag,
             rail_press, main_window, key_targets, swapped, settings_window, login_window, theme_windows,
@@ -3447,12 +3463,17 @@ impl BeeperGuiApp {
         let link = app.store.write().config.link.take();
         let link = link.map(|l| app.open_link(&l));
         let onboard = (!signed_in && app.store.read().signed_in()).then(|| app.resume_onboarding());
+        // The silent update check of the testing variant: due when no check ran in this data folder, or the last
+        // one is older than a day. The demo never reaches the network, so it does not check.
+        let due = !app.store.read().config.demo
+            && beeper_core::update::check_due(&beeper_core::update::load_state(&app.store.read().config.data_dir));
+        let update = due.then(|| Task::perform(beeper_core::update::check_and_install(false, None), UiMessage::BootUpdateChecked));
         let tasks = [
             open.map(|a0| UiMessage::Window(windows::Msg::Opened(a0))),
             iced::system::theme().map(|a0| UiMessage::Settings(settings::Msg::SystemTheme(a0))),
             app.load_avatars(),
         ];
-        (app, Task::batch(tasks.into_iter().chain(cloud).chain(restore).chain(link).chain(onboard)))
+        (app, Task::batch(tasks.into_iter().chain(cloud).chain(restore).chain(link).chain(onboard).chain(update)))
     }
 
     /// Starts the loads of the avatars that a view asked for, when a client can load them. The inline avatars of the
@@ -4666,6 +4687,53 @@ impl BeeperGuiApp {
             msg @ (UiMessage::OpenUrl(..) | UiMessage::Opened(..) | UiMessage::ShowInFolder(..)) => return self.handle_links(msg),
             UiMessage::Confetti => self.confetti = Some(confetti::Confetti::fire(self.pane.size)),
             UiMessage::ToggleRedacted => self.redacted ^= true,
+            UiMessage::CheckUpdates => return self.check_for_updates(false),
+            UiMessage::InstallUpdate => return self.check_for_updates(true),
+            UiMessage::UpdateChecked(result) => {
+                self.remember_check();
+                match result {
+                    Ok(beeper_core::update::UpdateOutcome::UpToDate(v)) => {
+                        self.show(Toast::new(trf("You have the latest testing release: %s", &[&v])))
+                    }
+                    Ok(beeper_core::update::UpdateOutcome::Available(check)) => self.offer_update(check),
+                    Ok(beeper_core::update::UpdateOutcome::Applied(_)) => {}
+                    Err(e) => self.fail(Toast::new(format!("Could not check for updates: {e}"))),
+                }
+            }
+            UiMessage::BootUpdateChecked(result) => {
+                self.remember_check();
+                // A silent check shows only a newer release the user has not skipped, and never an error.
+                if let Ok(beeper_core::update::UpdateOutcome::Available(check)) = result {
+                    let dir = self.store.read().config.data_dir.clone();
+                    let dismissed = beeper_core::update::load_state(&dir).dismissed.as_deref() == Some(check.tag.as_str());
+                    if !dismissed {
+                        self.offer_update(check);
+                    }
+                }
+            }
+            UiMessage::UpdateInstalled(result) => match result {
+                Ok(beeper_core::update::UpdateOutcome::Applied(_)) => {
+                    self.pending_update = None;
+                    restart();
+                }
+                Ok(_) => self.show(Toast::new(tr("No newer release to install").into())),
+                Err(e) => self.fail(Toast::new(format!("Could not install the update: {e}"))),
+            },
+            UiMessage::SkipUpdate => {
+                if let Some(tag) = self.pending_update.as_ref().map(|c| c.tag.clone()) {
+                    let dir = self.store.read().config.data_dir.clone();
+                    let mut state = beeper_core::update::load_state(&dir);
+                    state.dismissed = Some(tag.clone());
+                    match beeper_core::update::save_state(&dir, &state) {
+                        Ok(()) => {
+                            self.pending_update = None;
+                            self.show(Toast::new(format!("Will not offer {tag} again")));
+                        }
+                        Err(e) => self.fail(Toast::new(format!("Could not skip the release: {e}"))),
+                    }
+                }
+                return Task::none();
+            }
             UiMessage::ToggleIncognito => {
                 let on = !self.store.read().settings.on("incognito");
                 let task = self.update(UiMessage::Settings(settings::Msg::SetPref("incognito", u8::from(on))));
@@ -6128,6 +6196,42 @@ impl BeeperGuiApp {
 
     fn fail(&mut self, t: Toast) {
         self.show(Toast { error: true, ..t });
+    }
+
+    /// Desktop's "Check for Updates": the updater checks the fork's testing releases, and the result toast names
+    /// the newer release with its install and skip buttons. The demo never reaches the network, so it does not
+    /// check either.
+    fn check_for_updates(&mut self, apply: bool) -> Task<UiMessage> {
+        if self.store.read().config.demo {
+            self.show(Toast::new(tr("Update checks are disabled in the demo").into()));
+            return Task::none();
+        }
+        Task::perform(beeper_core::update::check_and_install(apply, None), move |r| {
+            if apply {
+                UiMessage::UpdateInstalled(r)
+            } else {
+                UiMessage::UpdateChecked(r)
+            }
+        })
+    }
+
+    /// The toast of a newer release, with its install and skip buttons.
+    fn offer_update(&mut self, check: beeper_core::update::UpdateCheck) {
+        self.pending_update = Some(check.clone());
+        let toast = trf("Update available: %s — install it and restart %s", &[&check.tag, &"Beeper"]);
+        self.show(Toast {
+            buttons: vec![(tr("Install and restart"), UiMessage::InstallUpdate), (tr("Skip this version"), UiMessage::SkipUpdate)],
+            ..Toast::new(toast)
+        });
+    }
+
+    /// Write the time of a check to the update state of the data folder. A state that does not write does not
+    /// break the check.
+    fn remember_check(&self) {
+        let dir = self.store.read().config.data_dir.clone();
+        let mut state = beeper_core::update::load_state(&dir);
+        state.last_checked = Some(beeper_core::update::now_rfc3339());
+        let _ = beeper_core::update::save_state(&dir, &state);
     }
 
     /// Desktop's `undoLastToast`: the Undo of the toast on screen.

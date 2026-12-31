@@ -8,7 +8,7 @@
 
 **Fork:** https://github.com/EmissaryMD/beeper-rs
 
-> **Testing variant notice:** This is an independent, unofficial pre-release build. It is not Beeper Desktop, is not affiliated with or endorsed by Beeper Inc. or Automattic Inc., and has no auto-update or code signing. Keep the official Beeper Desktop app installed as a fallback, and test with `--demo` or copied data before using a real account.
+> **Testing variant notice:** This is an independent, unofficial pre-release build. It is not Beeper Desktop, is not affiliated with or endorsed by Beeper Inc. or Automattic Inc., and is signed with a test minisign key. The app checks this fork's GitHub releases for newer testing releases and installs one only after its minisign signature and `SHA256SUMS` line verify against the embedded test key. Keep the official Beeper Desktop app installed as a fallback, and test with `--demo` or copied data before using a real account.
 
 ## What this release is
 
@@ -17,7 +17,7 @@ This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines 
 ## Differences from the original Beeper Desktop app
 
 - **Implementation:** Native Rust desktop app (`beeper-rs`, iced + wgpu) instead of the official Electron/TypeScript Beeper Desktop app.
-- **Installation and updates:** Standalone Linux, native Fedora 45, and Windows archives built from source in this fork. No installer, auto-updater, package repository, app store listing, or code-signed binaries.
+- **Installation and updates:** Standalone Linux, native Fedora 45, and Windows archives built from source in this fork. No installer, package repository, or app store listing. The app self-updates from this fork's GitHub releases: it checks for a newer testing release, verifies the minisign signature and `SHA256SUMS` against the embedded test key, and replaces its own binary.
 - **Data storage:** Uses its own isolated data folders (`beeper-rs` and `beeper-rs-demo`). It does not write to the original Beeper Desktop `BeeperTexts` folder. Importing copied data from Beeper Desktop is optional.
 - **Sign-in:** Email sign-in only. "Continue with Google" is not available.
 - **Version tracking:** This build tracks the Desktop API contract and is reconciled with the official Beeper Desktop 4.3.462 Desktop API specification (captured live and stored in `upstream-spec/`).
@@ -61,6 +61,14 @@ This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines 
 - Added a native Fedora 45 build job to the release workflow. The Fedora archive is compiled inside a Fedora 45 container with Fedora's toolchain and libraries (`gcc`, `mold`, `alsa-lib-devel`, `libxkbcommon-devel`, `wayland-devel`).
 - Added Fedora build instructions to `README.md`.
 
+### Self-update of the testing variant (roadmap 3b)
+
+- The app checks the fork's GitHub releases for a newer testing release (`v<version>-testing.<n>` tags only, drafts excluded), and offers it in a toast with **Install and restart** and **Skip this version** buttons. A silent check runs at boot when the last check is older than a day; the check time and the skipped release live in `update-state.json` in the data folder.
+- The updater lives in `crates/beeper-core/src/update.rs`: it verifies the release's minisign signature against the test public key embedded in the binary (`packaging/beeper-rs-testing.pub`, the same key the release workflow signs with), checks the `SHA256SUMS` line, extracts the binary from the archive, and replaces the running executable atomically (rename on Linux; move-aside-then-rename on Windows, where a running executable cannot be renamed over). The demo never reaches the network, so it does not check.
+- The CLI mirrors it: `beeper-rs update` checks and names the newer release, `beeper-rs update --apply` installs it. `--api` points the check at another releases endpoint, for the tests.
+- The build records its release tag (`BEEPER_RS_RELEASE_TAG` in the release workflow, else `git describe`), so a build from a testing tag knows its own version and offers only newer ones.
+- The Help menu carries Desktop's "Check for Updates" item, which beeper-rs had left out.
+
 ## Verification
 
 - The bundled OpenAPI document was re-synced from the live 4.3.462 Desktop API and `scripts/desktop_upstream.py diff` against the captured snapshot reports no differences; the Python upstream-tracking unit tests pass.
@@ -72,8 +80,9 @@ This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines 
 - SQLCipher/OS keyring storage for secrets is not included yet; the database remains plaintext SQLite with hardened file permissions.
 - BrowserAuth hardening, import consent UI, and the remaining security-plan PRs are not included yet.
 - No built-in TLS termination.
-- These binaries are testing artifacts signed with a test minisign key. Check the published `SHA256SUMS` and
-  the `.minisig` signature before use.
+- These binaries are testing artifacts signed with a test minisign key. The updater verifies every release
+  against the embedded test key before it installs; check the published `SHA256SUMS` and the `.minisig`
+  signature yourself too, before using a release by hand.
 
 ## Downloads
 

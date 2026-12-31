@@ -38,6 +38,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev
       - name: Build release binary
         run: cargo build --locked --release
+        env:
+          BEEPER_RS_RELEASE_TAG: ${{ github.ref_name }}
       - name: Package (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -80,6 +82,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Fedora release binary
         run: cargo build --locked --release
+        env:
+          BEEPER_RS_RELEASE_TAG: ${{ github.ref_name }}
       - name: Package (Fedora)
         shell: bash
         run: |

@@ -77,3 +77,17 @@ The workflow signs with the minisign secret key in the `MINISIGN_SECRET_KEY` rep
 a key pair — `minisign -G -p beeper-rs.pub -s beeper-rs.key -W` (the `-W` flag stores the key without a
 passphrase so CI can use it) — add the secret key to the `MINISIGN_SECRET_KEY` secret, then commit the public key
 and point the workflow's verification step at it.
+
+## Auto-update
+
+The app self-updates from this fork's GitHub releases. It checks the releases endpoint for a newer testing
+release (`v<version>-testing.<n>` tags, drafts excluded), verifies the release's minisign signature against the
+test public key embedded in the binary (`beeper-rs-testing.pub`, the same key the workflow signs with), checks the
+`SHA256SUMS` line, and replaces the running executable — atomically on Linux, and by moving the old one aside on
+Windows, where a running executable cannot be renamed over. The binary's folder must be writable by the user for
+the self-update to work; a system install (RPM/DEB) updates through its package manager instead. The check runs
+silently at boot (at most once a day)
+and from the Help menu's "Check for Updates"; a release the user skipped is not offered again. The demo never
+reaches the network, so it does not check. The CLI mirrors it: `beeper-rs update` checks, `beeper-rs update
+--apply` installs. The updater lives in `crates/beeper-core/src/update.rs`; the build records its release tag
+(`BEEPER_RS_RELEASE_TAG`, else `git describe`) so it knows its own version.
