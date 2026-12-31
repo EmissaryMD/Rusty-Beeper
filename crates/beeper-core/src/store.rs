@@ -627,6 +627,8 @@ pub struct BeeperStore {
     pub connect_tx: broadcast::Sender<(String, Option<crate::connect::Outcome>)>,
     pub settings: BeeperSettings,
     pub ws_tx: broadcast::Sender<WsEvent>,
+    /// An incoming call the sync loop has accepted: the UI starts the call's audio when it hears this.
+    pub call_tx: broadcast::Sender<()>,
     pub focus_tx: broadcast::Sender<Option<String>>,
     /// The arguments of each later launch, which hands them to this instance.
     pub launch_tx: broadcast::Sender<Vec<String>>,
@@ -842,6 +844,7 @@ impl BeeperStore {
             },
             connect_tx: broadcast::channel(WS_CHANNEL_CAPACITY).0,
             ws_tx: broadcast::channel(WS_CHANNEL_CAPACITY).0,
+            call_tx: broadcast::channel(WS_CHANNEL_CAPACITY).0,
             focus_tx: broadcast::channel(WS_CHANNEL_CAPACITY).0,
             launch_tx: broadcast::channel(WS_CHANNEL_CAPACITY).0,
             api_on: tokio::sync::watch::channel(false).0,

@@ -16,6 +16,7 @@ use crate::call_peer::{CallPeer, CallPeerEvent};
 use crate::call_signal;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use tokio::sync::Mutex;
 use webrtc::media_stream::track_remote::TrackRemote;
 use webrtc::peer_connection::{RTCIceCandidateInit, RTCPeerConnectionState};
@@ -257,13 +258,40 @@ fn session() -> &'static Mutex<Option<CallSession>> {
     SESSION.get_or_init(Default::default)
 }
 
+/// Drive the peer connection of the current call: pump its events — send the gathered ICE candidates to the
+/// peer and capture the remote track — until the call ends. It is spawned when a call is placed or answered,
+/// so the call connects without the UI having to drive the peer connection. The pump holds the session only
+/// for the short drain (the `try_recv` loop and the occasional candidate send), so the signalling that drives
+/// the call is never blocked for long.
+fn spawn_peer_pump() {
+    tokio::spawn(async {
+        loop {
+            let mut guard = session().lock().await;
+            match guard.as_mut() {
+                // The call has ended: the pump is done.
+                None => break,
+                Some(session) => {
+                    if let Err(e) = session.pump_peer_events().await {
+                        eprintln!("the call peer connection stalled: {e}");
+                    }
+                }
+            }
+            drop(guard);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+}
+
 /// Place a 1:1 call to `peer` in `room_id`.
 pub async fn place_call(client: matrix_sdk::Client, room_id: String, peer: String) -> Result<(), String> {
-    let mut guard = session().lock().await;
-    if guard.is_some() {
-        return Err("There is already a call in progress".to_string());
+    {
+        let mut guard = session().lock().await;
+        if guard.is_some() {
+            return Err("There is already a call in progress".to_string());
+        }
+        *guard = Some(CallSession::place(client, room_id, peer).await?);
     }
-    *guard = Some(CallSession::place(client, room_id, peer).await?);
+    spawn_peer_pump();
     Ok(())
 }
 
@@ -271,19 +299,23 @@ pub async fn place_call(client: matrix_sdk::Client, room_id: String, peer: Strin
 /// invite transitions it to ringing. The audio track is attached before the answer, so the answer carries the
 /// audio m-line.
 pub async fn accept_call(client: matrix_sdk::Client, room_id: String, peer: String, call_id: String, offer: String) -> Result<(), String> {
-    let mut guard = session().lock().await;
-    if guard.is_some() {
-        return Err("There is already a call in progress".to_string());
+    {
+        let mut guard = session().lock().await;
+        if guard.is_some() {
+            return Err("There is already a call in progress".to_string());
+        }
+        let pc = CallPeer::new().await.map_err(|e| e.to_string())?;
+        let pipeline = AudioPipeline::new(default_codec()?);
+        // Attach the track before the answer, so the answer carries the audio m-line. Keep the sender: its
+        // negotiated payload type is what the samples are written with.
+        let sender = pc.add_track(pipeline.local_track()).await.map_err(|e| e.to_string())?;
+        let mut session =
+            CallSession::new(call_id, Call::idle(room_id, peer.clone()), pc, Box::new(MatrixSink::new(client, peer)), pipeline);
+        session.sender = Some(sender);
+        session.call.apply(Signal::Invite { call_id: session.call_id.clone(), offer, lifetime: None }).map_err(|e| e.to_string())?;
+        *guard = Some(session);
     }
-    let pc = CallPeer::new().await.map_err(|e| e.to_string())?;
-    let pipeline = AudioPipeline::new(default_codec()?);
-    // Attach the track before the answer, so the answer carries the audio m-line. Keep the sender: its
-    // negotiated payload type is what the samples are written with.
-    let sender = pc.add_track(pipeline.local_track()).await.map_err(|e| e.to_string())?;
-    let mut session = CallSession::new(call_id, Call::idle(room_id, peer.clone()), pc, Box::new(MatrixSink::new(client, peer)), pipeline);
-    session.sender = Some(sender);
-    session.call.apply(Signal::Invite { call_id: session.call_id.clone(), offer, lifetime: None }).map_err(|e| e.to_string())?;
-    *guard = Some(session);
+    spawn_peer_pump();
     Ok(())
 }
 
@@ -315,6 +347,29 @@ pub async fn end_call() -> Result<(), String> {
     }
 }
 
+/// Wait until the current call connects — its remote track arrives, which is when the peer's first RTP packet
+/// does — and then start the call's audio with the microphone and speaker the UI provides. The wait ends when
+/// the call connects or ends, whichever comes first; a call that ends before it connects is an error, as is a
+/// call that has no audio. This is what the UI runs when it places or accepts a call, so the audio starts as
+/// soon as the call is connected, without the UI driving the peer connection — the background pump does that.
+pub async fn start_call_audio_when_connected(mic: Box<dyn MicSource>, speaker: Box<dyn SpeakerSink>) -> Result<(), String> {
+    // Wait for the call to connect. The session is dropped when the call ends, so the wait ends then too.
+    loop {
+        let connected = {
+            let guard = session().lock().await;
+            match guard.as_ref() {
+                None => return Err("The call ended before it connected".to_string()),
+                Some(session) => session.remote_track().is_some(),
+            }
+        };
+        if connected {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    start_call_audio(mic, speaker).await
+}
+
 /// Take the audio of the current call and drive it in a background task: the pipeline sends the
 /// microphone's frames to the peer and plays the peer's frames. The task ends when the microphone is
 /// exhausted or the call ends — the peer closing ends the remote track, which ends the loop. The
@@ -327,14 +382,24 @@ pub async fn start_call_audio(mic: Box<dyn MicSource>, speaker: Box<dyn SpeakerS
         session.take_audio().await
     };
     let audio = audio.ok_or("The call has no audio: the remote track has not arrived or the audio was already taken")?;
+    // The microphone is a blocking device — reading its samples waits for real time — so the loop runs on a
+    // blocking thread, keeping the runtime's worker threads free for the rest of the app. The pipeline's
+    // async operations (the peer connection's driver) are driven from there with the runtime handle, which
+    // parks the blocking thread while it waits for the peer's packets.
+    let handle = tokio::runtime::Handle::current();
     tokio::spawn(async move {
-        let CallAudio { mut pipeline, remote_track, payload_type } = audio;
-        let mut mic = mic;
-        let mut speaker = speaker;
-        if let Err(e) = call_audio_loop(&mut pipeline, &*remote_track, mic.as_mut(), speaker.as_mut(), payload_type).await {
-            // The call ending is the normal way the loop ends; anything else is worth a note.
-            eprintln!("the call audio loop ended: {e}");
-        }
+        let _ = tokio::task::spawn_blocking(move || {
+            let CallAudio { mut pipeline, remote_track, payload_type } = audio;
+            let mut mic = mic;
+            let mut speaker = speaker;
+            handle.block_on(async {
+                if let Err(e) = call_audio_loop(&mut pipeline, &*remote_track, mic.as_mut(), speaker.as_mut(), payload_type).await {
+                    // The call ending is the normal way the loop ends; anything else is worth a note.
+                    eprintln!("the call audio loop ended: {e}");
+                }
+            });
+        })
+        .await;
     });
     Ok(())
 }

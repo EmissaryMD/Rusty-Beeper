@@ -4,6 +4,7 @@ mod anim;
 mod behavior;
 mod blocking;
 mod bridge_texts;
+mod call;
 pub mod chat_list;
 mod chat_theme;
 mod chat_theme_window;
@@ -394,6 +395,8 @@ pub enum UiMessage {
     Loaded(loads::Msg),
     Voice(voice::Msg),
     Record(record::Msg),
+    /// The 1:1 call: placing or accepting it and starting its audio, and ending it.
+    Call(call::Msg),
     Video(video::Msg),
     /// Desktop's view-once media: its viewer, its views and the Play queue of a chat.
     ViewOnce(view_once::Msg),
@@ -4551,6 +4554,7 @@ impl BeeperGuiApp {
             UiMessage::Sort(msg) => return self.sortable(msg),
             UiMessage::Rail(msg) => return self.rail(msg),
             UiMessage::Record(msg) => return self.record(msg),
+            UiMessage::Call(msg) => return self.call(msg),
             UiMessage::Reminders(msg) => return self.reminders(msg),
             UiMessage::TimeSuggestions(msg) => return self.time_suggestions(msg),
             UiMessage::Scheduled(msg) => return self.scheduled(msg),
@@ -5081,7 +5085,7 @@ impl BeeperGuiApp {
     }
 
     /// The feeds of the store and the frames of GTK's title bars.
-    fn store_feeds(&self) -> [Subscription<UiMessage>; 5] {
+    fn store_feeds(&self) -> [Subscription<UiMessage>; 6] {
         let frame_ready = Subscription::run(|| {
             iced::futures::stream::unfold((), |()| async {
                 FRAME_READY.notified().await;
@@ -5105,7 +5109,11 @@ impl BeeperGuiApp {
         let launches = Subscription::run_with(StoreFeed(self.store.clone(), 3), |f| {
             feed(f.0.read().launch_tx.subscribe(), |a0| UiMessage::Window(windows::Msg::SecondInstance(a0)))
         });
-        [changes, focus, tokens, launches, frame_ready]
+        // An incoming call the sync loop has accepted starts its audio.
+        let calls = Subscription::run_with(StoreFeed(self.store.clone(), 4), |f| {
+            feed(f.0.read().call_tx.subscribe(), |_| UiMessage::Call(call::Msg::StartAudio))
+        });
+        [changes, focus, tokens, launches, calls, frame_ready]
     }
 
     /// The keys that [`window_events`] leaves to the focused control, while a view takes them.

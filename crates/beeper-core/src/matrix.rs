@@ -5568,7 +5568,14 @@ async fn on_call_signal(ev: ToDeviceEvent<CallEventContent>, client: Client, sto
         // An invite opens the callee session. The room of a 1:1 call is the DM with the peer, which the UI opens
         // when the call is answered, so the session starts without one.
         Signal::Invite { call_id, offer, .. } => {
-            call_session::accept_call(client, String::new(), ev.sender.to_string(), call_id, offer).await
+            let r = call_session::accept_call(client, String::new(), ev.sender.to_string(), call_id, offer).await;
+            // An accepted incoming call starts its audio: the UI opens the microphone and the speaker and waits
+            // for the call to connect.
+            if r.is_ok() {
+                let tx = store.read().call_tx.clone();
+                tx.send(()).ok();
+            }
+            r
         }
         _ => call_session::handle_incoming(signal).await,
     };
