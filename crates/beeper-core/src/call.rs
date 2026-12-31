@@ -157,6 +157,22 @@ impl Call {
         }
     }
 
+    /// An idle call, the state a device is in before a peer places a call to it. An invite applied to it
+    /// transitions it to [`State::IncomingRinging`], the state a received call rings in.
+    pub fn idle(room_id: String, peer: String) -> Self {
+        Self {
+            room_id,
+            peer,
+            role: Role::Callee,
+            state: State::Idle,
+            local_sdp: None,
+            remote_sdp: None,
+            local_candidates: Vec::new(),
+            remote_candidates: Vec::new(),
+            end: None,
+        }
+    }
+
     /// The error of applying a signalling message to a call in a state that does not accept it.
     pub fn apply(&mut self, signal: Signal) -> Result<(), SignalError> {
         match signal {
@@ -262,6 +278,18 @@ pub enum SignalError {
     WrongRole,
     /// The call is not in the state the message needs.
     WrongState,
+}
+
+impl std::fmt::Display for SignalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotInCall => write!(f, "The call is not running, so it does not accept the message"),
+            Self::EmptyCallId => write!(f, "The message names no call"),
+            Self::EmptySdp => write!(f, "The message carries an empty SDP"),
+            Self::WrongRole => write!(f, "The message is for the wrong side of the call"),
+            Self::WrongState => write!(f, "The call is not in the state the message needs"),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@
 
 use crate::call::{Signal, SIGNAL_TYPE};
 use matrix_sdk::ruma::api::client::to_device::send_event_to_device::v3 as send_to_device;
+use matrix_sdk::ruma::events::macros::EventContent;
 use matrix_sdk::ruma::events::ToDeviceEventType;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::to_device::DeviceIdOrAllDevices;
@@ -19,7 +20,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The content of the to-device event that carries the signalling of a call. The signal is the message
 /// itself: an invite, an answer, candidates, a renegotiation, a hangup, or a reject.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+///
+/// The `EventContent` derive makes it a first-class ruma event, so the sync loop can dispatch the events that
+/// arrive under the namespaced type to a handler. The `type` here must match [`SIGNAL_TYPE`]; a test checks it.
+#[derive(Clone, Debug, Deserialize, Serialize, EventContent)]
+#[ruma_event(type = "im.beeper.rs.call", kind = ToDevice)]
 pub struct CallEventContent {
     /// The signalling message.
     pub signal: Signal,
@@ -98,5 +103,13 @@ mod tests {
         let first = build_signal_request("@peer:example.com", &signal).expect("a request");
         let second = build_signal_request("@peer:example.com", &signal).expect("a request");
         assert_ne!(first.txn_id, second.txn_id, "the transaction IDs differ");
+    }
+
+    /// The content is dispatched under the namespaced type, so the sync loop routes the events of the type to a
+    /// handler for it. The derive's `TYPE` must match the constant the signalling is built under.
+    #[test]
+    fn the_content_is_dispatched_under_the_namespaced_type() {
+        use matrix_sdk::ruma::events::StaticEventContent;
+        assert_eq!(<CallEventContent as StaticEventContent>::TYPE, SIGNAL_TYPE, "the content carries the namespaced event type");
     }
 }

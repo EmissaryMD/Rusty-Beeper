@@ -1,3 +1,6 @@
+use crate::call::Signal;
+use crate::call_session;
+use crate::call_signal::CallEventContent;
 use crate::codec::truthy;
 use crate::config::{now_rfc3339_millis, now_unix_millis, rfc3339_from_millis};
 use crate::import::DesktopCrypto;
@@ -40,6 +43,7 @@ use matrix_sdk::ruma::events::room::message::{Relation, RoomMessageEventContent}
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::tag::{TagInfo, TagName};
+use matrix_sdk::ruma::events::ToDeviceEvent;
 use matrix_sdk::ruma::events::{GlobalAccountDataEventType, Mentions, RoomAccountDataEventType, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedDeviceId, OwnedEventId, OwnedUserId};
@@ -5552,6 +5556,27 @@ async fn verification_requested(ev: ToDeviceKeyVerificationRequestEvent, client:
     }
 }
 
+/// A call signalling message from a peer: the `im.beeper.rs.call` to-device event of a 1:1 call. The sync loop's
+/// handler acts on it: an invite opens the callee session, and the rest drive the call that is running. Signals
+/// this device sent itself are ignored, like the SDK does with its own events.
+async fn on_call_signal(ev: ToDeviceEvent<CallEventContent>, client: Client, store: Ctx<SharedStore>) {
+    if client.user_id() == Some(&*ev.sender) {
+        return;
+    }
+    let signal = ev.content.signal;
+    let result = match signal {
+        // An invite opens the callee session. The room of a 1:1 call is the DM with the peer, which the UI opens
+        // when the call is answered, so the session starts without one.
+        Signal::Invite { call_id, offer, .. } => {
+            call_session::accept_call(client, String::new(), ev.sender.to_string(), call_id, offer).await
+        }
+        _ => call_session::handle_incoming(signal).await,
+    };
+    if let Err(e) = result {
+        store.write().matrix_error = Some(format!("Could not handle the call signal: {e}"));
+    }
+}
+
 /// Tracks a new verification like Desktop's `AppStateTracker`, and runs it until it ends. A verification with
 /// `from` a device is incoming.
 fn begin(store: &SharedStore, request: VerificationRequest, purpose: &'static str, from: Option<VerificationDevice>) {
@@ -5788,6 +5813,7 @@ pub async fn run(store: SharedStore) {
     tokio::spawn(retry_after_backup(client.clone(), store.clone()));
     client.add_event_handler_context(store.clone());
     client.add_event_handler(verification_requested);
+    client.add_event_handler(on_call_signal);
     // Like Desktop's SDK, the state is `initialized` when the device knows the identity of the account. When the
     // query fails, the first sync reads the state.
     let identity = async {
