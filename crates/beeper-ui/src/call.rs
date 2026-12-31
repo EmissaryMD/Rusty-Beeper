@@ -77,6 +77,24 @@ impl SpeakerSink for RodioSpeaker {
     }
 }
 
+impl BeeperGuiApp {
+    /// The in-call bar: the mute and end controls, shown while a 1:1 call is in progress.
+    pub(crate) fn view_call_bar(&self) -> El<'_> {
+        let p = &self.pal;
+        let label = if self.muted { "Unmute" } else { "Mute" };
+        let body = row![pill_btn(p, label, UiMessage::Call(Msg::ToggleMute)), pill_btn(p, "End call", UiMessage::Call(Msg::End)),]
+            .spacing(6)
+            .align_y(Center);
+        let bar = container(body).padding([5, 8]).style(move |_: &Theme| container::Style {
+            background: Some(p.card.into()),
+            border: iced::border::rounded(17.0),
+            shadow: Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, 0.15), offset: Vector::ZERO, blur_radius: 20.0 },
+            ..container::Style::default()
+        });
+        container(bar).width(Fill).align_bottom(Fill).padding(Padding::new(8.0)).into()
+    }
+}
+
 /// The messages of a call.
 #[derive(Clone)]
 pub enum Msg {
@@ -87,6 +105,8 @@ pub enum Msg {
     StartAudio,
     /// End the current call.
     End,
+    /// Mute or unmute the call's microphone.
+    ToggleMute,
     /// The result of starting the call's audio.
     Audio(Result<(), String>),
     /// The result of ending the call.
@@ -94,7 +114,7 @@ pub enum Msg {
 }
 
 impl BeeperGuiApp {
-    /// A call: place or accept it and start its audio when it connects, or end it.
+    /// A call: place or accept it and start its audio when it connects, end it, or mute it.
     pub(crate) fn call(&mut self, msg: Msg) -> Task<UiMessage> {
         match msg {
             Msg::Place { room, peer } => {
@@ -103,6 +123,8 @@ impl BeeperGuiApp {
                     return Task::none();
                 };
                 let mic_name = self.store.read().settings.microphone.clone();
+                // The call is in progress from now on, and it begins unmuted.
+                (self.in_call, self.muted) = (true, false);
                 let run = async move {
                     // Open the audio devices first, so a call is not placed when the microphone or the speaker
                     // is unavailable.
@@ -115,6 +137,8 @@ impl BeeperGuiApp {
             }
             Msg::StartAudio => {
                 let mic_name = self.store.read().settings.microphone.clone();
+                // The incoming call is in progress, and it begins unmuted.
+                (self.in_call, self.muted) = (true, false);
                 let run = async move {
                     let mic = RodioMic::open(&mic_name)?;
                     let speaker = RodioSpeaker::open()?;
@@ -126,8 +150,13 @@ impl BeeperGuiApp {
                 let run = async { beeper_core::call_session::end_call().await };
                 return Task::perform(run, |r| UiMessage::Call(Msg::Ended(r)));
             }
+            Msg::ToggleMute => {
+                self.muted = !self.muted;
+                beeper_core::call_audio::set_muted(self.muted);
+            }
             Msg::Audio(Err(e)) => self.status_banner = format!("Could not start the call audio: {e}"),
-            Msg::Audio(Ok(())) | Msg::Ended(Ok(())) => {}
+            Msg::Audio(Ok(())) => {}
+            Msg::Ended(Ok(())) => (self.in_call, self.muted) = (false, false),
             Msg::Ended(Err(e)) => self.status_banner = format!("Could not end the call: {e}"),
         }
         Task::none()

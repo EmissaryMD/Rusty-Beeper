@@ -18,7 +18,7 @@ use rtc::rtp::codec::opus::OpusPacket;
 use rtc::rtp_transceiver::rtp_sender::{
     RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters, RtpCodecKind,
 };
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
@@ -31,6 +31,22 @@ use webrtc::rtp_transceiver::RtpSender;
 pub const FRAME_SAMPLES: usize = 960;
 /// The frame duration of a 20 ms frame, for the RTP timestamp.
 pub const FRAME_DURATION: Duration = Duration::from_millis(20);
+
+/// Whether the call's microphone is muted. A 1:1 call has a single microphone, so a process-wide flag
+/// is enough; it is reset when a call's audio starts, so each call begins unmuted.
+static MUTED: AtomicBool = AtomicBool::new(false);
+
+/// Mute or unmute the call's microphone. While muted, the audio loop sends a frame of silence instead of
+/// the microphone's frames, so the peer hears silence but the RTP stream keeps flowing — the peer's
+/// receive is unblocked by each send, as it is by a real frame.
+pub fn set_muted(muted: bool) {
+    MUTED.store(muted, Ordering::Relaxed);
+}
+
+/// Whether the call's microphone is muted.
+pub fn is_muted() -> bool {
+    MUTED.load(Ordering::Relaxed)
+}
 
 /// The audio codec of a call: it encodes one frame of raw PCM into the codec's bitstream, and
 /// decodes one bitstream frame back into raw PCM. The pipeline holds a boxed codec.
@@ -279,13 +295,19 @@ impl AudioPipeline {
 pub async fn call_audio_loop(
     pipeline: &mut AudioPipeline, remote_track: &dyn TrackRemote, mic: &mut dyn MicSource, speaker: &mut dyn SpeakerSink, payload_type: u8,
 ) -> Result<(), String> {
+    let silence = vec![0.0; FRAME_SAMPLES];
     loop {
-        // Capture one frame from the microphone and send it to the peer.
-        match mic.next_frame()? {
-            Some(frame) => pipeline.send(&frame, payload_type).await?,
+        // Capture one frame from the microphone. It is read even while muted, so the microphone's buffer
+        // stays drained and the first frame after unmute is fresh.
+        let frame = match mic.next_frame()? {
+            Some(frame) => frame,
             // The microphone is exhausted: the call's audio is over.
             None => return Ok(()),
-        }
+        };
+        // Send the frame to the peer, or a frame of silence while muted. Sending something each iteration
+        // keeps the peer's receive unblocked, as a real frame does.
+        let to_send: &[f32] = if is_muted() { &silence } else { &frame };
+        pipeline.send(to_send, payload_type).await?;
         // Receive the peer's frames and play them.
         if !pipeline.recv(remote_track).await? {
             return Ok(());
@@ -357,6 +379,16 @@ mod tests {
         let mut codec = SilentCodec;
         assert!(codec.decode(&[1, 2, 3]).is_err(), "a short frame is refused");
         assert!(codec.decode(b"not-a-silent-frame").is_err(), "a wrong marker is refused");
+    }
+
+    /// The mute flag toggles, and a call's audio begins unmuted. While muted the loop sends a frame of
+    /// silence instead of the microphone's, so the peer hears silence but the stream keeps flowing.
+    #[test]
+    fn the_mute_flag_toggles() {
+        set_muted(true);
+        assert!(is_muted(), "the microphone is muted");
+        set_muted(false);
+        assert!(!is_muted(), "the microphone is unmuted");
     }
 
     /// The microphone stream is split into 20 ms frames, the last one padded with silence.

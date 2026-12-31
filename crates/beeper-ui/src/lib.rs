@@ -3141,6 +3141,10 @@ pub struct BeeperGuiApp {
     /// While `cycling`, a selection does not reorder the history of the opened chats.
     cycling: bool,
     pub status_banner: String,
+    /// A 1:1 call is in progress: the in-call bar with the mute and end controls shows.
+    in_call: bool,
+    /// The call's microphone is muted.
+    muted: bool,
     /// The text of Desktop's toast with a "Relaunch app" button, after a change that needs a relaunch.
     relaunch_toast: Option<&'static str>,
     /// "Quit Beeper when closing the main window" as it was at launch: Desktop's main process reads `quit_on_close`
@@ -3393,7 +3397,7 @@ impl BeeperGuiApp {
             devices_busy, report_spam, time_edit, recorder, talk, queued, selection,
             select_mode, selection_menu, show_command_palette, settings_query, settings_slider, settings_focus,
             settings_search_on, settings_pick, pref_flash, networks, app_qr, integrations, token_ask, account_page,
-            quick_look_target, quick_open, hovered_chat, hover_at, unhovered, flash, typing_shown, typing, status_banner,
+            quick_look_target, quick_open, hovered_chat, hover_at, unhovered, flash, typing_shown, typing, status_banner, in_call, muted,
             relaunch_toast, key_banner_closed, toast, older_toasts, nudges, confetti, redacted, toast_dismissals, undo_stack, undo_note,
             pill_hover, sticky_banner, mobile_apps_toast, rail_float, sidebar_slide, dragging, rail_hover,
             header_hover, menu_bar, alt_alone, pin_hover, pin_drag, pin_slides, key_sort, user_hover, rail_drag,
@@ -5601,7 +5605,8 @@ impl BeeperGuiApp {
             .push(select)
             .push(native);
         let confetti = self.confetti.as_ref().filter(|_| in_main).map(confetti::Confetti::view);
-        layers.push(confirm).push(hotkeys).push(confetti).into()
+        let call = self.in_call.then(|| self.view_call_bar());
+        layers.push(call).push(confirm).push(hotkeys).push(confetti).into()
     }
 
     /// Desktop's "Remove from Beeper" button of the delete dialog.

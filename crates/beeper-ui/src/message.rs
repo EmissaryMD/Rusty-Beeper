@@ -1,6 +1,7 @@
 //! The timeline of a chat: the rows of its messages, a message with its bubble, quote and reactions, the message
 //! menu, and the dividers and the scroll button of the timeline.
 
+use crate::call;
 use crate::chat_list;
 use crate::composer;
 use crate::emoji::with_emoji_font;
@@ -1537,8 +1538,25 @@ impl BeeperGuiApp {
         });
         let lhs = (show_sidebar.is_some() || reminder.is_some())
             .then(|| row![].push(show_sidebar).push(reminder).spacing(1).padding(Padding::ZERO.left(8.0)));
-        let feedback =
-            st.settings.on("feedbackWidget").then(|| container(feedback).align_right(Fill).padding(Padding::ZERO.top(6.0).right(5.0)));
+        // The top right of a 1:1 chat: the voice-call button, then the Feedback button.
+        let peer = (chat.chat_type != "group")
+            .then(|| chat.participants.items.iter().find(|u| u.is_self != Some(true)))
+            .flatten()
+            .map(|u| u.id.clone());
+        let call = peer.map(|peer| -> El<'_> {
+            let icon = crate::material("call", 20.0, p.muted);
+            let btn =
+                button(icon).padding(5).style(crate::ghost(p, 6.0)).on_press(UiMessage::Call(call::Msg::Place { room: cid.into(), peer }));
+            self.tip_caps(btn.into(), tr("Voice call"), vec![], tooltip::Position::Bottom).into()
+        });
+        let feedback = st.settings.on("feedbackWidget").then_some(feedback);
+        let right = match (call, feedback) {
+            (Some(call), Some(feedback)) => Some(row![call, feedback].spacing(4).align_y(Center)),
+            (Some(call), None) => Some(row![call].align_y(Center)),
+            (None, Some(feedback)) => Some(row![feedback].align_y(Center)),
+            (None, None) => None,
+        };
+        let right = right.map(|r| container(r).align_right(Fill).padding(Padding::ZERO.top(6.0).right(5.0)));
         // Desktop's `thread-header` bar takes the pointer for its 36 px, and below it only the card does.
         let bar = mouse_area(container(Space::new()).width(Fill).height(36.0))
             .interaction(mouse::Interaction::Idle)
@@ -1561,7 +1579,7 @@ impl BeeperGuiApp {
         let overlay = match in_chat {
             true if selecting => stack![fade],
             true if chat.is_request == Some(true) => stack![fade, self.view_info_toggle(&st)],
-            true => stack![fade, header].push(feedback).push(lhs),
+            true => stack![fade, header].push(right).push(lhs),
             false => stack![fade],
         };
         let verify = (in_chat && st.matrix.is_some() && !st.beeper_state.verified).then(|| {

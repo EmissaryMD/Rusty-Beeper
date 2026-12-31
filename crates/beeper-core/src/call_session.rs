@@ -11,7 +11,7 @@
 use crate::call::{Call, Candidate, End, Signal, State};
 #[cfg(feature = "opus")]
 use crate::call_audio::OpusCodec;
-use crate::call_audio::{call_audio_loop, negotiated_payload_type, AudioPipeline, Codec, MicSource, SpeakerSink};
+use crate::call_audio::{call_audio_loop, negotiated_payload_type, set_muted, AudioPipeline, Codec, MicSource, SpeakerSink};
 use crate::call_peer::{CallPeer, CallPeerEvent};
 use crate::call_signal;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -289,6 +289,8 @@ pub async fn place_call(client: matrix_sdk::Client, room_id: String, peer: Strin
         if guard.is_some() {
             return Err("There is already a call in progress".to_string());
         }
+        // A new call begins unmuted. The reset is after the check, so a call already in progress keeps its mute.
+        set_muted(false);
         *guard = Some(CallSession::place(client, room_id, peer).await?);
     }
     spawn_peer_pump();
@@ -304,6 +306,8 @@ pub async fn accept_call(client: matrix_sdk::Client, room_id: String, peer: Stri
         if guard.is_some() {
             return Err("There is already a call in progress".to_string());
         }
+        // A new call begins unmuted. The reset is after the check, so a call already in progress keeps its mute.
+        set_muted(false);
         let pc = CallPeer::new().await.map_err(|e| e.to_string())?;
         let pipeline = AudioPipeline::new(default_codec()?);
         // Attach the track before the answer, so the answer carries the audio m-line. Keep the sender: its
