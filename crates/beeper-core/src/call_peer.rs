@@ -9,15 +9,18 @@
 //! The media path is webrtc-rs (Apache-2.0), a self-contained 1:1 P2P call with no media server. See the
 //! note in [`crate::call`] about a future move to Element's `matrix-rust-rtc` for Beeper Desktop interop.
 
+use rtc::peer_connection::configuration::media_engine::MediaEngine;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use webrtc::data_channel::DataChannel;
 use webrtc::error::Error;
+use webrtc::media_stream::track_local::TrackLocal;
 use webrtc::media_stream::track_remote::TrackRemote;
 use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder, RTCIceCandidateInit, RTCIceGatheringState,
     RTCIceServer, RTCPeerConnectionIceEvent, RTCPeerConnectionState, RTCSessionDescription,
 };
+use webrtc::rtp_transceiver::RtpSender;
 
 /// The default STUN server, used to find a server-reflexive candidate when a device is behind a NAT. A host
 /// candidate on the local network needs no STUN, so a call between two devices on the same LAN connects
@@ -84,10 +87,15 @@ impl CallPeer {
     /// what a call between two devices on the same LAN needs.
     pub async fn with_ice_servers(servers: Vec<RTCIceServer>) -> Result<Self, Error> {
         let (tx, rx) = mpsc::channel(256);
+        // The default media engine registers no codecs, so the audio and video tracks of a call would have
+        // nothing to negotiate. Register the default set (Opus, G722, PCMU, PCMA, VP8, VP9, H264, AV1).
+        let mut media_engine = MediaEngine::default();
+        media_engine.register_default_codecs()?;
         let config = RTCConfigurationBuilder::default().with_ice_servers(servers).build();
         let pc: Arc<dyn PeerConnection> = Arc::new(
             PeerConnectionBuilder::new()
                 .with_configuration(config)
+                .with_media_engine(media_engine)
                 .with_handler(Arc::new(CallPeerHandler { tx }))
                 .with_udp_addrs(vec!["0.0.0.0:0"])
                 .build()
@@ -127,6 +135,13 @@ impl CallPeer {
     /// media track flows. Create it before the offer, so the offer carries the channel.
     pub async fn create_data_channel(&self, label: &str) -> Result<Arc<dyn DataChannel>, Error> {
         self.pc.create_data_channel(label, None).await
+    }
+
+    /// Add a local track to the peer connection, so the offer carries its media section. Returns the
+    /// sender, whose negotiated payload type the track's samples are written with; resolve it after the
+    /// answer is set with [`negotiated_payload_type`](crate::call_audio::negotiated_payload_type).
+    pub async fn add_track(&self, track: Arc<dyn TrackLocal>) -> Result<Arc<dyn RtpSender>, Error> {
+        self.pc.add_track(track).await
     }
 
     /// Add a remote ICE candidate, so the peer can reach this device.

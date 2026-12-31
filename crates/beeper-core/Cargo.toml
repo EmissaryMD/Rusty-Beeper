@@ -26,6 +26,11 @@ matrix-sdk = { version = "0.19.1", default-features = false, features = ["e2e-en
 # The WebRTC stack for 1:1 calls: the peer connection (ICE, DTLS, SRTP) and the Opus codec. The default
 # features are the Tokio runtime and the ring crypto provider, which match the rest of the app.
 webrtc = "0.21"
+# The media and codec types of the WebRTC stack (the track descriptor, the codec parameters, the RTP
+# packet, and the depacketizer), which `webrtc` does not re-export. The version matches `webrtc`.
+rtc = "0.21.5"
+# The byte buffer of an RTP sample's payload.
+bytes = "1"
 # The async event handler trait of the webrtc peer connection.
 async-trait = "0.1"
 futures-util = "0.3.34"

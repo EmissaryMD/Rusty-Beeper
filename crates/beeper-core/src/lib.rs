@@ -13,6 +13,7 @@ pub mod bridge_login;
 pub mod bridge_stub;
 pub mod browser_login;
 pub mod call;
+pub mod call_audio;
 pub mod call_peer;
 pub mod call_session;
 pub mod call_signal;
