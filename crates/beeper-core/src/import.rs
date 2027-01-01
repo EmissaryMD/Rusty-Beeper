@@ -286,7 +286,8 @@ fn read_threads(db: &Connection, chats: &mut [Chat]) -> Result<(), String> {
         return Ok(());
     }
     let idx: HashMap<String, usize> = chats.iter().enumerate().map(|(i, c)| (c.id.clone(), i)).collect();
-    let sql = "SELECT roomID, rootEventID, following, lastReadHsOrder FROM mx_threads ORDER BY rowid";
+    // `mx_threads` is `WITHOUT ROWID` in current Beeper Desktop databases, so order by its primary key.
+    let sql = "SELECT roomID, rootEventID, following, lastReadHsOrder FROM mx_threads ORDER BY roomID, rootEventID";
     for (room, root, following, read) in rows(db, sql, |r| <(String, String, Option<bool>, i64)>::try_from(r))? {
         let Some(&i) = idx.get(&room) else { continue };
         let c = &mut chats[i];
@@ -637,6 +638,30 @@ mod tests {
         let unchanged = serde_json::json!({ "app_locale": "en" });
         assert!(matches!(read_theme(&unchanged), Ok(ThemeChoice::System)), "Desktop's default theme is system");
         assert!(read_theme(&serde_json::json!({ "native_theme_source": 1 })).is_err());
+    }
+
+    #[test]
+    fn without_rowid_mx_threads_import_marks_and_follows() {
+        let db = Connection::open_in_memory().expect("an in-memory database");
+        db.execute_batch(
+            "CREATE TABLE mx_threads (
+                roomID TEXT NOT NULL,
+                rootEventID TEXT NOT NULL,
+                timestamp INTEGER NOT NULL DEFAULT 0,
+                following INTEGER,
+                lastReadHsOrder INTEGER NOT NULL DEFAULT 0,
+                unreadCount INTEGER NOT NULL DEFAULT 0,
+                unreadMentionsCount INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (roomID, rootEventID)
+            ) WITHOUT ROWID;
+            INSERT INTO mx_threads (roomID, rootEventID, following, lastReadHsOrder)
+            VALUES ('!room:x', '$root:x', 1, 42);",
+        )
+        .expect("the Desktop mx_threads table");
+        let mut chats = vec![Chat { id: "!room:x".into(), ..Default::default() }];
+        read_threads(&db, &mut chats).expect("mx_threads has no rowid in current Desktop databases");
+        assert_eq!(chats[0].thread_reads.get("$root:x").map(String::as_str), Some(crate::store::sort_key(42).as_str()));
+        assert_eq!(chats[0].follows.followed, ["$root:x"]);
     }
 
     /// Desktop's `ui_theme` by its id: every theme comes over, and an unset, `null` or unknown one is Desktop's own
