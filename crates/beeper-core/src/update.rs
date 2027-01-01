@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 pub const PUBKEY: &str = include_str!("../../../packaging/beeper-rs-testing.pub");
 
 /// The releases endpoint of the fork, which [`check_and_install`] reads.
-pub const RELEASES_URL: &str = "https://api.github.com/repos/EmissaryMD/beeper-rs/releases?per_page=30";
+pub const RELEASES_URL: &str = "https://api.github.com/repos/EmissaryMD/Rusty-Beeper/releases?per_page=30";
 
 /// How long a silent check waits between two silent checks at boot.
 pub const CHECK_EVERY_SECS: i64 = 24 * 60 * 60;

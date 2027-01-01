@@ -4,7 +4,7 @@
 
 ## Testing Variant Releases
 
-This fork publishes tagged testing variants from `EmissaryMD/beeper-rs`. These are pre-release builds, not official Beeper Desktop. See `CHANGELOG-TESTING.md` for the differences from the original app and upstream `beeper-rs`.
+This fork publishes tagged testing variants from `EmissaryMD/Rusty-Beeper`. These are pre-release builds, not official Beeper Desktop. See `CHANGELOG-TESTING.md` for the differences from the original app and upstream `beeper-rs`.
 
 ## Isolated Data Directory Safety
 

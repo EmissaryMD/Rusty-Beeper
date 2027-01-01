@@ -20,7 +20,7 @@ Release:        1%{?dist}
 Summary:        Unofficial native Rust client and server for the Beeper Desktop API
 
 License:        MIT
-URL:            https://github.com/EmissaryMD/beeper-rs
+URL:            https://github.com/EmissaryMD/Rusty-Beeper
 # Source tarball produced by `packaging/build.sh` (a copy of the working tree).
 Source0:        %{crate}-%{version}.tar.gz
 

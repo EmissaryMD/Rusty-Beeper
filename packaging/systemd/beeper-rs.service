@@ -15,7 +15,7 @@
 
 [Unit]
 Description=Beeper-RS Desktop API server (testing variant)
-Documentation=https://github.com/EmissaryMD/beeper-rs/blob/main/docs/security.md
+Documentation=https://github.com/EmissaryMD/Rusty-Beeper/blob/main/docs/security.md
 
 [Service]
 # Headless API on loopback. Change the path to match where you installed the binary, and add

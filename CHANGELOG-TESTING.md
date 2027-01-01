@@ -4,13 +4,13 @@
 - **Release date:** 2027-01-01
 - **Status:** Pre-release testing variant — not for daily production use
 - **Base:** unofficial `beeper-rs` 4.3.462 (upstream commit `7e86677`), plus the fork's testing changes
-- **Fork:** https://github.com/EmissaryMD/beeper-rs
+- **Fork:** https://github.com/EmissaryMD/Rusty-Beeper
 
 > **Testing variant notice:** This is an independent, unofficial pre-release build. It is not Beeper Desktop, is not affiliated with or endorsed by Beeper Inc. or Automattic Inc. Release archives carry `SHA256SUMS` and are signed with a test minisign key when the repository signing secret is configured. The app checks this fork's GitHub releases for newer testing releases and installs one only after its minisign signature and `SHA256SUMS` line verify against the embedded test key. Keep the official Beeper Desktop app installed as a fallback, and test with `--demo` or copied data before using a real account.
 
 ## What this release is
 
-This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines the security-hardening work, upstream Beeper Desktop tracking tools, call-audio implementation, packaging and update support, and test improvements from the fork's `main` branch into downloadable Linux, native Fedora 45, and Windows binaries.
+This testing variant is built from the `EmissaryMD/Rusty-Beeper` fork. It combines the security-hardening work, upstream Beeper Desktop tracking tools, call-audio implementation, packaging and update support, and test improvements from the fork's `main` branch into downloadable Linux, native Fedora 45, and Windows binaries.
 
 It is a cumulative release candidate, not a declaration of full Beeper Desktop feature parity. The compatibility boundary is the public Desktop API (`/v1/info`, `/v1/spec`, OpenAPI 4.3.462), not the official app's Electron internals.
 
@@ -78,7 +78,7 @@ The media path currently uses **webrtc-rs**. A future Element `matrix-rust-rtc` 
 ## Verification
 
 - The bundled OpenAPI document matches the captured live 4.3.462 Desktop API snapshot; the upstream-tracking Python tests pass.
-- Fork CI run [531349494444](https://github.com/EmissaryMD/beeper-rs/actions/runs/531349494444) passed `check-and-test`, `supply-chain`, and `sbom` at importer-fix commit `6e84089`. The test job ran formatting, Clippy with warnings denied, Python checks, and the full workspace suite with Weston/Xvfb. Markdown-only follow-up commits are excluded by the workflow's `paths-ignore` rule.
+- Fork CI run [531349494444](https://github.com/EmissaryMD/Rusty-Beeper/actions/runs/531349494444) passed `check-and-test`, `supply-chain`, and `sbom` at importer-fix commit `6e84089`. The test job ran formatting, Clippy with warnings denied, Python checks, and the full workspace suite with Weston/Xvfb. Markdown-only follow-up commits are excluded by the workflow's `paths-ignore` rule.
 - Local formatting and Clippy pass in both the default and `--no-default-features` configurations. cargo-deny passes advisories, bans, licenses, and sources.
 - The macOS and Windows keyring modules were cross-checked against their real dependency versions in isolated scratch crates. A full local cross-workspace build is not available because `ring` requires the Apple/MSVC C toolchains; the `other-os` CI job is manually dispatched.
 - The minimal local container lacks Weston/Xvfb for the GUI end-to-end suite, and its real `~/.config/BeeperTexts` changes two sign-in tests. Those environment-dependent tests pass in fork CI.
