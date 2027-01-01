@@ -436,6 +436,25 @@ mod tests {
         assert_eq!((app.add_accounts.len(), app.active_settings_tab), (1, SettingsTab::BeeperPlus));
     }
 
+    /// A fresh free account whose summary has not synced is offered Connect, not the upgrade, on a network without an
+    /// account: the default summary allows one account a network.
+    #[test]
+    fn a_fresh_free_account_connects_like_desktop() {
+        let mut app = crate::fuzz::demo_app("fresh-free");
+        app.store.write().config.demo = false;
+        app.store.write().bridge_accounts.clear();
+        app.store.write().features.summary = serde_json::Value::Null;
+        let st = app.store.read();
+        let all = entries(&st);
+        let e = all.iter().find(|e| e.network.bridge_id == "whatsapp").expect("whatsapp");
+        let (blocked, connect) = (e.blocked(), e.connect);
+        drop(st);
+        assert!(!blocked, "a fresh free account is not blocked");
+        assert_eq!(connect, Some("whatsapp"), "a fresh free account connects WhatsApp");
+        let _ = app.update(UiMessage::Networks(Msg::Connect("whatsapp")));
+        assert_eq!(app.add_accounts.len(), 1, "Connect opens the Add Account window");
+    }
+
     /// Desktop's `DVt` with a search: the rows of the matching networks with their active accounts and Connect,
     /// which a gray network disables.
     #[test]
