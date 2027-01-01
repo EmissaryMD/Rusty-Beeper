@@ -82,6 +82,7 @@ The media path currently uses **webrtc-rs**. A future Element `matrix-rust-rtc` 
 - Local formatting and Clippy pass in both the default and `--no-default-features` configurations. cargo-deny passes advisories, bans, licenses, and sources.
 - The macOS and Windows keyring modules were cross-checked against their real dependency versions in isolated scratch crates. A full local cross-workspace build is not available because `ring` requires the Apple/MSVC C toolchains; the `other-os` CI job is manually dispatched.
 - The minimal local container lacks Weston/Xvfb for the GUI end-to-end suite, and its real `~/.config/BeeperTexts` changes two sign-in tests. Those environment-dependent tests pass in fork CI.
+- The `testing.4` locked release build completed locally. An isolated demo server passed `--version`/`--help` and Desktop API smoke checks: `/v1/info` returned JSON with `no-store`, `/v1/spec` returned OpenAPI 3.1.0 with 68 paths and its documented route-specific cache policy, and the data directory, database, WAL, and media directory retained modes `0700`/`0600`.
 
 ## Open items and known limitations
 

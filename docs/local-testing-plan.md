@@ -61,3 +61,12 @@ The Android crate names already present transitively in `Cargo.lock` do not cons
 - The first GUI import from a current Beeper Desktop 4.3.462 profile failed because its `mx_threads` table is `WITHOUT ROWID` and the importer ordered it by `rowid`. Commit `6e84089` orders by the table's primary key and adds a regression test.
 - The transfer was completed into an isolated `~/.config/beeper-rs` profile. The original `~/.config/BeeperTexts` directory was read only as a snapshot and was not used as a write target. The imported profile was signed in, synced, and verified in the GUI.
 - The local installed binary and packaged artifact were built before `6e84089`; they run the transferred profile normally, but a fresh GUI import with the old binary still needs the importer fix. Rebuild the local release binary when heavy builds are appropriate.
+
+## Phase 1 execution record — testing.4 (2027-01-01)
+
+- Fork CI run `531349494444` passed `check-and-test`, `supply-chain`, and `sbom` at importer-fix commit `6e84089`. The test job included formatting, Clippy with warnings denied, Python checks, and the full workspace suite with Weston/Xvfb. The later Markdown-only commits are excluded by the CI workflow's `paths-ignore` rule.
+- Local formatting, Python compilation and all 11 upstream-tracking unit tests passed. All six `beeper-core` import tests passed, including the new `WITHOUT ROWID` regression test.
+- Commit `d22f47f` (`docs(release): prepare testing.4 importer fix`) updated `CHANGELOG-TESTING.md` for the next release and was pushed to `EmissaryMD/beeper-rs` `main`.
+- The first locked release-build command reached the final workspace crates but hit the 600-second harness limit (`SIGTERM`), with no compiler error. A resumed `cargo build --release --locked` completed successfully in 8 minutes 28 seconds using the established ALSA shim, empty Rust wrappers, two Cargo jobs, and `BEEPER_RS_RELEASE_TAG=v4.3.462-testing.4`.
+- The new executable passed `--version` and `--help`. Its SHA-256 is `0786eba9c1108e081c1ec399cbbfa689f2f67d34d03d20048bc89592e31c1663`.
+- An isolated demo server on loopback port `23474` passed Desktop API smoke checks. `/v1/info` returned a JSON object with `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`; `/v1/spec` returned OpenAPI 3.1.0 with 68 paths and its documented route-specific `Cache-Control: public, max-age=3600` policy. The data directory and media directory were mode `0700`; the database and WAL were mode `0600`.
