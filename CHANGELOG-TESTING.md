@@ -1,6 +1,6 @@
 # Beeper-RS Testing Variant — Changelog
 
-- **Release:** `v4.3.462-testing.2`
+- **Release:** `v4.3.462-testing.3`
 - **Release date:** 2027-01-01
 - **Status:** Pre-release testing variant — not for daily production use
 - **Base:** unofficial `beeper-rs` 4.3.462 (upstream commit `7e86677`), plus the fork's testing changes
@@ -72,11 +72,12 @@ The media path currently uses **webrtc-rs**. A future Element `matrix-rust-rtc` 
 - Added cargo-deny policy checks and CycloneDX SBOM generation to CI, and indexed the vendored-crate patches in `vendor/PATCHES.md`.
 - Updated `zip` and `zbus` to resolve RustSec advisories, including `RUSTSEC-2026-0752`.
 - Fixed current-toolchain Clippy warnings, oclif help-width regressions, and a year-dependent date test.
+- Fixed the testing release workflows: the Ubuntu packaging jobs install `mold`, the Fedora job installs CMake and a C++ compiler for Opus, and the Windows updater handles the fallible entry-name API of `zip` 9.
 
 ## Verification
 
 - The bundled OpenAPI document matches the captured live 4.3.462 Desktop API snapshot; the upstream-tracking Python tests pass.
-- Fork CI on code commit `663c100` passed `check-and-test`, `supply-chain`, and `sbom`. The test job runs formatting, Clippy with warnings denied, Python checks, and the full workspace suite with Weston/Xvfb.
+- Fork CI on the release-candidate commit passed `check-and-test`, `supply-chain`, and `sbom`. The test job runs formatting, Clippy with warnings denied, Python checks, and the full workspace suite with Weston/Xvfb.
 - Local formatting and Clippy pass in both the default and `--no-default-features` configurations. cargo-deny passes advisories, bans, licenses, and sources.
 - The macOS and Windows keyring modules were cross-checked against their real dependency versions in isolated scratch crates. A full local cross-workspace build is not available because `ring` requires the Apple/MSVC C toolchains; the `other-os` CI job is manually dispatched.
 - The minimal local container lacks Weston/Xvfb for the GUI end-to-end suite, and its real `~/.config/BeeperTexts` changes two sign-in tests. Those environment-dependent tests pass in fork CI.
@@ -94,9 +95,9 @@ The media path currently uses **webrtc-rs**. A future Element `matrix-rust-rtc` 
 
 Each release archive contains the binary, this changelog, `LICENSE`, and `NOTICE`.
 
-- Linux (generic, Ubuntu-built): `beeper-rs-4.3.462-testing.2-linux-x86_64.tar.gz`
-- Fedora 45 (native): `beeper-rs-4.3.462-testing.2-fedora-x86_64.tar.gz`
-- Windows: `beeper-rs-4.3.462-testing.2-windows-x86_64.zip`
+- Linux (generic, Ubuntu-built): `beeper-rs-4.3.462-testing.3-linux-x86_64.tar.gz`
+- Fedora 45 (native): `beeper-rs-4.3.462-testing.3-fedora-x86_64.tar.gz`
+- Windows: `beeper-rs-4.3.462-testing.3-windows-x86_64.zip`
 - Checksums: `SHA256SUMS`; the workflow also publishes `<artifact>.minisig` when the signing secret is configured.
 
 Verify a downloaded archive with its checksum and, when present, its signature:

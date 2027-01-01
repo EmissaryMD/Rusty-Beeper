@@ -411,7 +411,8 @@ fn extract_binary(archive: &[u8]) -> Result<Vec<u8>, UpdateError> {
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).map_err(|e| UpdateError::Archive(e.to_string()))?;
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).map_err(|e| UpdateError::Archive(e.to_string()))?;
-            if entry.is_file() && Path::new(entry.name()).file_name().is_some_and(|n| n == name) {
+            let entry_name = entry.name().map_err(|e| UpdateError::Archive(e.to_string()))?;
+            if entry.is_file() && Path::new(entry_name.as_ref()).file_name().is_some_and(|n| n == name) {
                 let mut bytes = Vec::new();
                 std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(|e| UpdateError::Archive(e.to_string()))?;
                 return Ok(bytes);

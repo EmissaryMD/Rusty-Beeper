@@ -77,7 +77,7 @@ jobs:
     container: fedora:45
     steps:
       - name: Install Fedora build dependencies
-        run: dnf install -y --setopt=install_weak_deps=False git gcc mold pkgconf-pkg-config alsa-lib-devel libxkbcommon-devel wayland-devel tar gzip findutils curl ca-certificates
+        run: dnf install -y --setopt=install_weak_deps=False git gcc gcc-c++ cmake mold pkgconf-pkg-config alsa-lib-devel libxkbcommon-devel wayland-devel tar gzip findutils curl ca-certificates
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Fedora release binary
