@@ -129,11 +129,15 @@ pub fn open(sealed: &SealedSecret, passphrase: &[u8]) -> Result<Vec<u8>, SecretE
 /// The prefix that marks a sealed `access_token` in the stored state JSON.
 pub const SEALED_PREFIX: &str = "beeper-sealed-v1:";
 
+/// The environment variable that overrides the OS keyring with a fixed passphrase, for the tests and development.
+pub const PASSPHRASE_ENV: &str = "BEEPER_SECRET_PASSPHRASE";
+
 /// A passphrase-derived key source for sealing secrets at rest.
 ///
-/// The passphrase currently comes from the `BEEPER_SECRET_PASSPHRASE` environment variable, which is how the
-/// opt-in test path is exercised. The OS keyring (secret-service on Linux, Keychain on macOS, DPAPI on Windows)
-/// is the production source and is stubbed per platform; see the roadmap.
+/// The passphrase comes from the [`PASSPHRASE_ENV`] environment variable in tests and development, and from the OS
+/// keyring in production — the Secret Service of a D-Bus session on Linux, the login keychain on macOS, and a
+/// DPAPI-protected file on Windows. See [`crate::keyring`].
+#[derive(Clone)]
 pub struct SecretStore {
     passphrase: Vec<u8>,
 }
@@ -146,7 +150,24 @@ impl SecretStore {
 
     /// The store from the `BEEPER_SECRET_PASSPHRASE` environment variable, or `None` when it is unset or empty.
     pub fn from_env() -> Option<Self> {
-        std::env::var("BEEPER_SECRET_PASSPHRASE").ok().filter(|p| !p.is_empty()).map(|p| Self::new(p.into_bytes()))
+        std::env::var(PASSPHRASE_ENV).ok().filter(|p| !p.is_empty()).map(|p| Self::new(p.into_bytes()))
+    }
+
+    /// The store from the passphrase sources in order: the [`PASSPHRASE_ENV`] environment variable — the test and
+    /// development override — then the OS keyring. With the keyring, a fresh random passphrase is generated and
+    /// stored on first use, so the opt-in needs no user-chosen passphrase. `None` when no source can provide a
+    /// passphrase, so the caller keeps the token plaintext rather than seal it under a passphrase that cannot be
+    /// stored.
+    pub fn open(keyring: &dyn crate::keyring::Keyring) -> Option<Self> {
+        if let Some(store) = Self::from_env() {
+            return Some(store);
+        }
+        if let Ok(Some(passphrase)) = keyring.read(crate::keyring::SERVICE, crate::keyring::ACCOUNT) {
+            return Some(Self::new(passphrase.into_bytes()));
+        }
+        let passphrase = crate::keyring::random_passphrase();
+        keyring.write(crate::keyring::SERVICE, crate::keyring::ACCOUNT, &passphrase).ok()?;
+        Some(Self::new(passphrase.into_bytes()))
     }
 
     /// Seal `plaintext`, returning the stored form `SEALED_PREFIX + hex(salt || nonce || ciphertext || tag)`.
@@ -181,15 +202,23 @@ impl SecretStore {
 pub struct AtRestStatus {
     /// Whether secrets-at-rest encryption is opted in, from `BEEPER_ENCRYPT_SECRETS`.
     pub encrypted: bool,
-    /// Whether a passphrase is available, so the encrypted path can seal and open the token. The OS keyring is the
-    /// production source and is stubbed per platform; for now the passphrase comes from `BEEPER_SECRET_PASSPHRASE`.
+    /// Whether a passphrase is available, so the encrypted path can seal and open the token: from the
+    /// `BEEPER_SECRET_PASSPHRASE` environment variable, or from the OS keyring.
     pub passphrase_available: bool,
 }
 
 impl AtRestStatus {
-    /// The status of `config`, reading `BEEPER_SECRET_PASSPHRASE` from the environment.
+    /// The status of `config`: the encryption flag, and whether a passphrase is available from the environment
+    /// variable or the OS keyring.
     pub fn of(config: &crate::config::CentralConfig) -> Self {
-        Self { encrypted: config.encrypt_secrets, passphrase_available: SecretStore::from_env().is_some() }
+        Self::of_with(config, &crate::keyring::OsKeyring::new(config.data_dir.clone()))
+    }
+
+    /// The status of `config` against `keyring`, for the tests.
+    pub fn of_with(config: &crate::config::CentralConfig, keyring: &dyn crate::keyring::Keyring) -> Self {
+        let available = std::env::var(PASSPHRASE_ENV).map(|p| !p.is_empty()).unwrap_or(false)
+            || keyring.read(crate::keyring::SERVICE, crate::keyring::ACCOUNT).is_ok();
+        Self { encrypted: config.encrypt_secrets, passphrase_available: available }
     }
 }
 
@@ -219,6 +248,7 @@ fn hex_decode(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keyring::Keyring;
 
     #[test]
     fn round_trip_returns_the_plaintext() {
@@ -332,25 +362,125 @@ mod tests {
     }
 
     /// The status panel reads the encryption flag and the passphrase source, so all four combinations are reported.
+    /// The keyring double keeps the test deterministic on machines that do and do not have one.
     #[test]
     fn the_at_rest_status_reports_the_encryption_state() {
         let _guard = crate::testing::secret_env_lock().lock().unwrap();
         let mut config = crate::config::CentralConfig::new(crate::testing::temp_dir("at-rest-status"), "127.0.0.1".into(), 23392, None);
-        std::env::remove_var("BEEPER_SECRET_PASSPHRASE");
+        struct Unreachable;
+        impl crate::keyring::Keyring for Unreachable {
+            fn read(&self, _: &str, _: &str) -> Result<Option<String>, crate::keyring::KeyringError> {
+                Err(crate::keyring::KeyringError::Unavailable("no keyring".into()))
+            }
+            fn write(&self, _: &str, _: &str, _: &str) -> Result<(), crate::keyring::KeyringError> {
+                Err(crate::keyring::KeyringError::Unavailable("no keyring".into()))
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), crate::keyring::KeyringError> {
+                Err(crate::keyring::KeyringError::Unavailable("no keyring".into()))
+            }
+        }
+        let keyring = crate::keyring::MemoryKeyring::default();
+
+        std::env::remove_var(crate::secret_store::PASSPHRASE_ENV);
         config.encrypt_secrets = false;
-        let s = AtRestStatus::of(&config);
+        let s = AtRestStatus::of_with(&config, &Unreachable);
         assert!(!s.encrypted && !s.passphrase_available, "off and no passphrase");
 
-        std::env::set_var("BEEPER_SECRET_PASSPHRASE", "test-passphrase");
-        let s = AtRestStatus::of(&config);
-        assert!(!s.encrypted && s.passphrase_available, "off but a passphrase is set");
+        std::env::set_var(crate::secret_store::PASSPHRASE_ENV, "test-passphrase");
+        let s = AtRestStatus::of_with(&config, &Unreachable);
+        assert!(!s.encrypted && s.passphrase_available, "off but the env var is set");
+
+        std::env::remove_var(crate::secret_store::PASSPHRASE_ENV);
+        let s = AtRestStatus::of_with(&config, &keyring);
+        assert!(!s.encrypted && s.passphrase_available, "off but the keyring serves a passphrase");
 
         config.encrypt_secrets = true;
-        let s = AtRestStatus::of(&config);
-        assert!(s.encrypted && s.passphrase_available, "on with a passphrase");
-
-        std::env::remove_var("BEEPER_SECRET_PASSPHRASE");
-        let s = AtRestStatus::of(&config);
+        let s = AtRestStatus::of_with(&config, &Unreachable);
         assert!(s.encrypted && !s.passphrase_available, "on but no passphrase");
+    }
+
+    /// The environment variable takes precedence over the keyring, and leaves it untouched.
+    #[test]
+    fn the_env_var_takes_precedence_over_the_keyring() {
+        let _guard = crate::testing::secret_env_lock().lock().unwrap();
+        std::env::set_var(crate::secret_store::PASSPHRASE_ENV, "env-passphrase");
+        let keyring = crate::keyring::MemoryKeyring::default();
+        keyring.write(crate::keyring::SERVICE, crate::keyring::ACCOUNT, "keyring-passphrase").unwrap();
+        let store = SecretStore::open(&keyring).expect("the env var provides a passphrase");
+        let sealed = store.seal_token("bp_tok_source");
+        assert_eq!(
+            SecretStore::new("env-passphrase").open_token(&sealed).unwrap(),
+            "bp_tok_source",
+            "the token is sealed under the env var"
+        );
+        assert_eq!(
+            keyring.read(crate::keyring::SERVICE, crate::keyring::ACCOUNT).unwrap(),
+            Some("keyring-passphrase".to_string()),
+            "the keyring is untouched"
+        );
+        std::env::remove_var(crate::secret_store::PASSPHRASE_ENV);
+    }
+
+    /// With the env var unset, the keyring provides the passphrase, and no fresh one is generated while an entry
+    /// exists.
+    #[test]
+    fn the_keyring_provides_the_passphrase_when_the_env_var_is_unset() {
+        let _guard = crate::testing::secret_env_lock().lock().unwrap();
+        std::env::remove_var(crate::secret_store::PASSPHRASE_ENV);
+        let keyring = crate::keyring::MemoryKeyring::default();
+        keyring.write(crate::keyring::SERVICE, crate::keyring::ACCOUNT, "keyring-passphrase").unwrap();
+        let store = SecretStore::open(&keyring).expect("the keyring provides a passphrase");
+        let sealed = store.seal_token("bp_tok_source");
+        assert_eq!(
+            SecretStore::new("keyring-passphrase").open_token(&sealed).unwrap(),
+            "bp_tok_source",
+            "the token is sealed under the keyring passphrase"
+        );
+        assert_eq!(
+            keyring.read(crate::keyring::SERVICE, crate::keyring::ACCOUNT).unwrap(),
+            Some("keyring-passphrase".to_string()),
+            "no fresh passphrase is generated while an entry exists"
+        );
+    }
+
+    /// On first use with the env var unset, a fresh random passphrase is generated and stored, and a second store
+    /// reads the same one back — so a token sealed by the first opens under the second.
+    #[test]
+    fn a_fresh_passphrase_is_generated_and_stored_on_first_use() {
+        let _guard = crate::testing::secret_env_lock().lock().unwrap();
+        std::env::remove_var(crate::secret_store::PASSPHRASE_ENV);
+        let keyring = crate::keyring::MemoryKeyring::default();
+        let store = SecretStore::open(&keyring).expect("a fresh passphrase is stored");
+        let sealed = store.seal_token("bp_tok_source");
+        assert_eq!(store.open_token(&sealed).unwrap(), "bp_tok_source");
+        let again = SecretStore::open(&keyring).expect("the stored passphrase is read back");
+        assert_eq!(again.open_token(&sealed).unwrap(), "bp_tok_source", "the same passphrase seals and opens across stores");
+        let stored = keyring.read(crate::keyring::SERVICE, crate::keyring::ACCOUNT).unwrap().expect("a passphrase is stored");
+        assert_eq!(
+            SecretStore::new(stored).open_token(&sealed).unwrap(),
+            "bp_tok_source",
+            "the stored passphrase is the one the token is sealed under"
+        );
+    }
+
+    /// An unreachable keyring and no env var leave the store without a passphrase, so the caller keeps the token
+    /// plaintext rather than seal it under a passphrase that cannot be stored.
+    #[test]
+    fn an_unreachable_keyring_leaves_the_store_without_a_passphrase() {
+        let _guard = crate::testing::secret_env_lock().lock().unwrap();
+        std::env::remove_var(crate::secret_store::PASSPHRASE_ENV);
+        struct Unreachable;
+        impl crate::keyring::Keyring for Unreachable {
+            fn read(&self, _: &str, _: &str) -> Result<Option<String>, crate::keyring::KeyringError> {
+                Err(crate::keyring::KeyringError::Unavailable("no keyring".into()))
+            }
+            fn write(&self, _: &str, _: &str, _: &str) -> Result<(), crate::keyring::KeyringError> {
+                Err(crate::keyring::KeyringError::Unavailable("no keyring".into()))
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), crate::keyring::KeyringError> {
+                Err(crate::keyring::KeyringError::Unavailable("no keyring".into()))
+            }
+        }
+        assert!(SecretStore::open(&Unreachable).is_none());
     }
 }

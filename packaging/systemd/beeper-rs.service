@@ -57,8 +57,9 @@ ReadWritePaths=%h/.config/beeper-rs %t
 # SystemCallFilter=@system-service
 # SystemCallErrorNumber=EPERM
 
-# Secrets at rest (opt-in). Put the passphrase in a 600-permission file, not in this unit and not on a
-# command line. The leading dash makes the file optional, so the service starts without it.
+# Secrets at rest (opt-in). The passphrase comes from the OS keyring — the Secret Service of a D-Bus session on
+# Linux — and is generated on first use; set BEEPER_SECRET_PASSPHRASE in a 600-permission file to override it, not
+# in this unit and not on a command line. The leading dash makes the file optional, so the service starts without it.
 # Environment=BEEPER_ENCRYPT_SECRETS=1
 # EnvironmentFile=-%h/.config/beeper-rs/secrets.env
 

@@ -567,6 +567,9 @@ pub struct BeeperStore {
     pub setup: Option<Setup>,
     db: Mutex<Connection>,
     pub beeper_state: BeeperStateRecord,
+    /// The passphrase source of the at-rest secrets, computed once from the environment variable or the OS
+    /// keyring, so a token seals and opens under the same passphrase across the writes of this store.
+    secret: std::sync::OnceLock<crate::secret_store::SecretStore>,
     /// Desktop's `AppStateTracker`: the last trusted device verification.
     pub verification: Option<AppVerification>,
     pub bridge_accounts: Vec<BridgeAccountInfo>,
@@ -863,7 +866,7 @@ impl BeeperStore {
             matrix_error, sync_failing, session_ended, syncing, sas_confirm, pending_recovery_key, ui_auth_token,
             outbox, sending, bookmarks_room, bookmarks_failed, bookmarks, bookmarked, reminders_room, message_reminders,
             reminder_events, removals, outbox_ready, sync_tx, sent_flags, syncs, sent, typing, typing_updates, recent_emoji, scheduled,
-            synced_prefs, skin_tone, muted_rooms, room_reads, account_data_key, requests_viewed, whoami, drafts, sender_memo);
+            synced_prefs, skin_tone, muted_rooms, room_reads, account_data_key, requests_viewed, whoami, drafts, sender_memo, secret);
         store.load_from_sqlite();
         store.migrate_sealed_token();
         store
@@ -927,13 +930,19 @@ impl BeeperStore {
         self.put_json(KEY_CONTACTS, &self.contacts);
     }
 
-    /// The secret store for sealing the access token at rest, or `None` when encryption is off or no passphrase is
-    /// available.
+    /// The secret store for sealing the access token at rest, or `None` when encryption is off or no passphrase
+    /// source is available. The passphrase comes from the environment variable or the OS keyring, computed once and
+    /// cached, so a token seals and opens under the same passphrase across the writes of this store.
     fn secret_store(&self) -> Option<crate::secret_store::SecretStore> {
         if !self.config.encrypt_secrets {
             return None;
         }
-        crate::secret_store::SecretStore::from_env()
+        if let Some(secret) = self.secret.get() {
+            return Some(secret.clone());
+        }
+        let secret = crate::secret_store::SecretStore::open(&crate::keyring::OsKeyring::new(self.config.data_dir.clone()))?;
+        let _ = self.secret.set(secret.clone());
+        Some(secret)
     }
 
     /// The state JSON for the `kv` table, with the access token sealed when encryption is on. With encryption off,

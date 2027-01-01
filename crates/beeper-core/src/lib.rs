@@ -29,6 +29,7 @@ mod error;
 pub mod features;
 mod floe;
 pub mod import;
+pub mod keyring;
 pub mod matrix;
 pub mod media;
 pub mod models;

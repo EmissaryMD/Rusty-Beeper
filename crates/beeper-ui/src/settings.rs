@@ -277,12 +277,12 @@ fn pref_text(s: &BeeperSettings, text: &'static str, args: &[&str]) -> String {
 }
 
 /// The security-at-rest line of the About tab, from the store's config: whether secrets are encrypted, and whether
-/// a passphrase is available to seal them.
+/// a passphrase is available to seal them — from the environment variable or the OS keyring.
 fn security_summary(st: &BeeperStore) -> &'static str {
     let status = beeper_core::secret_store::AtRestStatus::of(&st.config);
     match (status.encrypted, status.passphrase_available) {
         (true, true) => tr("Secrets at rest: encrypted"),
-        (true, false) => tr("Secrets at rest: encryption is on, but no passphrase is set"),
+        (true, false) => tr("Secrets at rest: encryption is on, but no passphrase is available"),
         (false, _) => tr("Secrets at rest: not encrypted"),
     }
 }

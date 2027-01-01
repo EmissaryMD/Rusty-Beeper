@@ -70,9 +70,21 @@ libc = "0.2.191"
 tar = { version = "0.4", default-features = false }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The OS keyring of the at-rest passphrase: the Secret Service of a D-Bus session, in pure Rust over zbus — no
+# libdbus at build time. The crypto-rust feature keeps the Dh session pure Rust too, and rt-async-io gives zbus
+# its default async runtime, the same feature set the rest of the workspace gives it.
+secret-service = { version = "5", features = ["crypto-rust", "rt-async-io"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The OS keyring of the at-rest passphrase: the login keychain.
+security-framework = "3"
+
 [target.'cfg(windows)'.dependencies]
 # The zip reader of the release asset on Windows.
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# The OS keyring of the at-rest passphrase: DPAPI over a file in the data dir.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
