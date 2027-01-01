@@ -1,96 +1,109 @@
 # Beeper-RS Testing Variant — Changelog
 
-**Release:** `v4.3.462-testing.1`
+- **Release:** `v4.3.462-testing.2`
+- **Release date:** 2027-01-01
+- **Status:** Pre-release testing variant — not for daily production use
+- **Base:** unofficial `beeper-rs` 4.3.462 (upstream commit `7e86677`), plus the fork's testing changes
+- **Fork:** https://github.com/EmissaryMD/beeper-rs
 
-**Status:** Pre-release testing variant — not for daily production use
-
-**Base:** unofficial `beeper-rs` 4.3.462 (upstream commit `7e86677`)
-
-**Fork:** https://github.com/EmissaryMD/beeper-rs
-
-> **Testing variant notice:** This is an independent, unofficial pre-release build. It is not Beeper Desktop, is not affiliated with or endorsed by Beeper Inc. or Automattic Inc., and is signed with a test minisign key. The app checks this fork's GitHub releases for newer testing releases and installs one only after its minisign signature and `SHA256SUMS` line verify against the embedded test key. Keep the official Beeper Desktop app installed as a fallback, and test with `--demo` or copied data before using a real account.
+> **Testing variant notice:** This is an independent, unofficial pre-release build. It is not Beeper Desktop, is not affiliated with or endorsed by Beeper Inc. or Automattic Inc. Release archives carry `SHA256SUMS` and are signed with a test minisign key when the repository signing secret is configured. The app checks this fork's GitHub releases for newer testing releases and installs one only after its minisign signature and `SHA256SUMS` line verify against the embedded test key. Keep the official Beeper Desktop app installed as a fallback, and test with `--demo` or copied data before using a real account.
 
 ## What this release is
 
-This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines the security-hardening work, upstream Beeper Desktop tracking tools, and build fixes from the fork's `main` branch into downloadable Linux, native Fedora 45, and Windows binaries.
+This testing variant is built from the `EmissaryMD/beeper-rs` fork. It combines the security-hardening work, upstream Beeper Desktop tracking tools, call-audio implementation, packaging and update support, and test improvements from the fork's `main` branch into downloadable Linux, native Fedora 45, and Windows binaries.
+
+It is a cumulative release candidate, not a declaration of full Beeper Desktop feature parity. The compatibility boundary is the public Desktop API (`/v1/info`, `/v1/spec`, OpenAPI 4.3.462), not the official app's Electron internals.
 
 ## Differences from the original Beeper Desktop app
 
 - **Implementation:** Native Rust desktop app (`beeper-rs`, iced + wgpu) instead of the official Electron/TypeScript Beeper Desktop app.
-- **Installation and updates:** Standalone Linux, native Fedora 45, and Windows archives built from source in this fork. No installer, package repository, or app store listing. The app self-updates from this fork's GitHub releases: it checks for a newer testing release, verifies the minisign signature and `SHA256SUMS` against the embedded test key, and replaces its own binary.
+- **Installation and updates:** Standalone Linux, native Fedora 45, and Windows archives built from source in this fork. The release workflow publishes archives rather than installers. The app self-updates from this fork's GitHub releases after verifying the minisign signature and `SHA256SUMS` against the embedded test key.
 - **Data storage:** Uses its own isolated data folders (`beeper-rs` and `beeper-rs-demo`). It does not write to the original Beeper Desktop `BeeperTexts` folder. Importing copied data from Beeper Desktop is optional.
 - **Sign-in:** Email sign-in only. "Continue with Google" is not available.
 - **Version tracking:** This build tracks the Desktop API contract and is reconciled with the official Beeper Desktop 4.3.462 Desktop API specification (captured live and stored in `upstream-spec/`).
-- **Feature parity:** Implements the public Beeper Desktop API and a large part of the UI, but is experimental and unofficial. Feature coverage and edge-case behavior can differ from the official app.
+- **Feature parity:** Implements the public Beeper Desktop API and a large part of the UI, but remains experimental and unofficial. Feature coverage and edge-case behavior can differ from the official app.
 - **Remote access:** The Desktop API binds to loopback. Remote Access metadata requires `--allow-remote-api` and is intended for a TLS-terminating reverse proxy or tunnel. The server does not terminate TLS itself.
 - **Branding:** Independent community project. Beeper and other product names remain trademarks of their respective owners.
 
-## Changes in this testing variant compared with upstream `beeper-rs` 4.3.308
+## Security hardening and secrets at rest
 
-### Security hardening (upstream PR #1196)
-
-- Data and media directories are created and checked at mode `0700`; SQLite database, WAL/SHM sidecars, uploaded media, demo marker, and CLI JSON files use mode `0600`.
-- SQLite uses `PRAGMA secure_delete=ON`; the store truncates the WAL on close; orphan media files are removed after loading the assets table.
+- Data and media directories are created and checked at mode `0700`; SQLite database, WAL/SHM sidecars, uploaded media, demo marker, and CLI JSON files use mode `0600` on Unix. SQLite uses `PRAGMA secure_delete=ON`; the store truncates the WAL on close; orphan media files are removed after loading the assets table.
 - Demo access tokens are random per demo store (`bp_tok_demo_…`) instead of a fixed shared secret. A `demo` marker file keeps demo profiles isolated after token rotation, and `--demo` uses `beeper-rs-demo` by default.
 - `BEEPER_ACCESS_TOKEN` in the environment prints a visibility warning.
-- Desktop API CORS reflects only loopback `http:`/`https:` origins. Unknown `Host` headers return `403`, and duplicate security-sensitive headers are rejected.
-- Responses include `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` unless a route sets its own cache policy.
+- The new `secret_store` module seals the access token with AES-256-GCM. A fresh salt and nonce are generated for every seal, the key is derived with PBKDF2-HMAC-SHA256 (210,000 rounds), and the derived key is zeroized after use. Wrong passphrases, altered ciphertext, and malformed envelopes are rejected.
+- Store integration seals and opens the token and migrates an existing plaintext token when encryption is enabled. Encryption remains **opt-in and off by default** through `BEEPER_ENCRYPT_SECRETS=1` (also accepts `true` or `yes`).
+- The OS keyring is the production passphrase source: Secret Service on Linux, the login keychain on macOS, and a DPAPI-protected `keyring.json` in the data directory on Windows. A fresh random 256-bit passphrase is generated and stored on first use; `BEEPER_SECRET_PASSPHRASE` remains the test/development override.
+- If no passphrase source is available, the token remains plaintext as before. The About tab reports the at-rest state, including when no passphrase is available.
+- The BrowserAuth login uses a verified absolute path from `BEEPER_BROWSER`, accepts only HTTPS login URLs, creates a `0700` ephemeral profile, never disables the browser sandbox, and sweeps stale profiles.
+- The Beeper Desktop import screen explicitly explains that copying is one-way and leaves Beeper Desktop unchanged. The About/settings UI exposes the at-rest status.
+- The KLIPY API key is compiled only with the default `klipy` feature. A `--no-default-features` build contains no third-party KLIPY key and reports GIF search as unavailable.
+
+## Desktop API and upstream tracking
+
+- Desktop API CORS reflects only loopback `http:`/`https:` origins. Unknown `Host` headers return `403`, duplicate security-sensitive headers are rejected, and responses include `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` unless a route sets its own cache policy.
 - Remote Access metadata requires `--allow-remote-api`; the listener stays loopback-bound for a TLS reverse proxy or tunnel.
-- CLI help text for `--allow-remote-api` stays within the 100-column help width.
-
-### Beeper Desktop upstream tracking (upstream PR #1197)
-
-- `scripts/desktop_upstream.py check` compares the checkout version with Beeper's official stable update feed.
+- `scripts/desktop_upstream.py check` compares the checkout version with Beeper's official stable update feed. The `diff` command compares saved snapshots or two running servers.
 - `scripts/sync-desktop-spec.sh` reads `/v1/info` and `/v1/spec` from a running Desktop API server, saves a snapshot in `upstream-spec/`, and reports added, removed, and changed operations, schemas, and other OpenAPI fields.
-- `scripts/desktop_upstream.py diff` compares saved snapshots or two running servers (`--reference-url`).
 - `.github/workflows/upstream-drift.yml` checks for newer Beeper Desktop releases weekly and opens or updates an issue when a newer version is found.
-- Python unit tests run in CI, and a Rust test verifies that `APP_VERSION` matches the workspace package version.
+- The bundled OpenAPI document and workspace/`APP_VERSION` are synced to Beeper Desktop 4.3.462. The specification retains 68 paths and API version 5.0.0 while refining descriptions, nullability, and schema properties.
 
-### Beeper Desktop 4.3.462 spec sync
+## Calls and call UI
 
-- Captured the live Desktop API of the official Beeper Desktop 4.3.462 (`/v1/info` and `/v1/spec`) from an isolated profile and stored the snapshot in `upstream-spec/` (`openapi.json`, `info.json`, `metadata.json`).
-- Updated the bundled OpenAPI document (`crates/beeper-api/assets/openapi.json`) to the 4.3.462 specification, keeping the base-URL placeholders empty so the server injects the loopback address.
-- The 4.3.462 specification keeps the same 68 paths and 5.0.0 API version; it refines descriptions, parameter nullability, and schema properties (for example `Chat.merge`, `Chat.mergedIntoChatID`, `Message.fullTitle`, `AttachmentCapabilities.viewLimitedTypes`, and `LoginInputField` validation fields). No operations were added or removed.
-- Bumped the workspace package version and `APP_VERSION` to `4.3.462`; `/v1/info`, the `X-Beeper-Desktop-Version` header, and the CLI version report follow automatically.
+- Added a call signalling model and state machine using to-device events, plus a webrtc-rs peer-connection wrapper and signalling transport.
+- The call session connects SDP/ICE, pumps peer events, and owns the audio pipeline. Loopback tests exercise ICE, DTLS, SRTP, and audio exchange without a media server.
+- Added an Opus audio codec (default feature), microphone capture, speaker playback, and a background audio loop driven by the UI.
+- Added in-call mute and end controls. Mute sends silence while keeping the RTP stream flowing, and each new call starts unmuted.
 
-### Fork build fixes and packaging
+The media path currently uses **webrtc-rs**. A future Element `matrix-rust-rtc` interoperability path remains a separate design and licensing decision.
 
-- Moved test modules so Clippy's `items_after_test_module` lint passes in `beeper-ui`.
-- Removed an unnecessary slice conversion in `src/main.rs` for Clippy's `unnecessary_as_slice` lint.
-- Added a release workflow for tagged testing builds.
-- Added a native Fedora 45 build job to the release workflow. The Fedora archive is compiled inside a Fedora 45 container with Fedora's toolchain and libraries (`gcc`, `mold`, `alsa-lib-devel`, `libxkbcommon-devel`, `wayland-devel`).
-- Added Fedora build instructions to `README.md`.
+## Releases, packaging, and self-update
 
-### Self-update of the testing variant (roadmap 3b)
+- The release workflow builds Linux, native Fedora 45, and Windows archives, creates `SHA256SUMS`, signs archives with the test minisign key when `MINISIGN_SECRET_KEY` is configured, verifies the signatures, and publishes a GitHub pre-release. If the secret is absent, the workflow warns and publishes `SHA256SUMS` only.
+- Added RPM, DEB, and Flatpak packaging assets in `packaging/`, plus a hardened systemd user unit, security/deployment documentation, and `SECURITY.md`. These packaging assets are source files; this release's downloaded assets are the standalone archives listed below.
+- The app checks the fork's GitHub releases for newer `v<version>-testing.<n>` releases and offers **Install and restart** or **Skip this version**. A silent check runs at boot when the previous check is older than a day; the demo never checks the network.
+- The updater verifies the release minisign signature against the test public key embedded in the binary, checks the `SHA256SUMS` line, extracts the platform binary, and replaces the running executable. Linux uses an atomic rename; Windows moves the old executable aside before renaming the new one.
+- The CLI mirrors self-update with `beeper-rs update` and `beeper-rs update --apply`; `--api` selects another releases endpoint for tests. The Help menu includes **Check for Updates**.
+- The binary's folder must be writable by the user for self-update. System-installed RPM/DEB packages should be updated through the package manager instead.
 
-- The app checks the fork's GitHub releases for a newer testing release (`v<version>-testing.<n>` tags only, drafts excluded), and offers it in a toast with **Install and restart** and **Skip this version** buttons. A silent check runs at boot when the last check is older than a day; the check time and the skipped release live in `update-state.json` in the data folder.
-- The updater lives in `crates/beeper-core/src/update.rs`: it verifies the release's minisign signature against the test public key embedded in the binary (`packaging/beeper-rs-testing.pub`, the same key the release workflow signs with), checks the `SHA256SUMS` line, extracts the binary from the archive, and replaces the running executable atomically (rename on Linux; move-aside-then-rename on Windows, where a running executable cannot be renamed over). The demo never reaches the network, so it does not check.
-- The CLI mirrors it: `beeper-rs update` checks and names the newer release, `beeper-rs update --apply` installs it. `--api` points the check at another releases endpoint, for the tests.
-- The build records its release tag (`BEEPER_RS_RELEASE_TAG` in the release workflow, else `git describe`), so a build from a testing tag knows its own version and offers only newer ones.
-- The Help menu carries Desktop's "Check for Updates" item, which beeper-rs had left out.
+## Tests, supply chain, and build fixes
+
+- Added cargo-fuzz targets for the HTTP/WebSocket/query readers, Beeper Desktop import, and sealed-secret envelope. Short smoke runs completed without a crash.
+- Added security regression tests for forged `Host`/`Origin` values, setup and OAuth routes, demo-token scoping, file modes, and plaintext/sealed token storage.
+- Added cargo-deny policy checks and CycloneDX SBOM generation to CI, and indexed the vendored-crate patches in `vendor/PATCHES.md`.
+- Updated `zip` and `zbus` to resolve RustSec advisories, including `RUSTSEC-2026-0752`.
+- Fixed current-toolchain Clippy warnings, oclif help-width regressions, and a year-dependent date test.
 
 ## Verification
 
-- The bundled OpenAPI document was re-synced from the live 4.3.462 Desktop API and `scripts/desktop_upstream.py diff` against the captured snapshot reports no differences; the Python upstream-tracking unit tests pass.
-- `cargo fmt --all --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` pass.
-- Local test suite: `beeper-core` 225 passed, `beeper-api` 45 passed, `beeper-ui` 705 passed / 2 ignored, CLI integration 13 passed. The GUI end-to-end test is skipped locally because `weston` is not installed; it runs in the fork CI.
+- The bundled OpenAPI document matches the captured live 4.3.462 Desktop API snapshot; the upstream-tracking Python tests pass.
+- Fork CI on code commit `663c100` passed `check-and-test`, `supply-chain`, and `sbom`. The test job runs formatting, Clippy with warnings denied, Python checks, and the full workspace suite with Weston/Xvfb.
+- Local formatting and Clippy pass in both the default and `--no-default-features` configurations. cargo-deny passes advisories, bans, licenses, and sources.
+- The macOS and Windows keyring modules were cross-checked against their real dependency versions in isolated scratch crates. A full local cross-workspace build is not available because `ring` requires the Apple/MSVC C toolchains; the `other-os` CI job is manually dispatched.
+- The minimal local container lacks Weston/Xvfb for the GUI end-to-end suite, and its real `~/.config/BeeperTexts` changes two sign-in tests. Those environment-dependent tests pass in fork CI.
 
-## Known limitations
+## Open items and known limitations
 
-- SQLCipher/OS keyring storage for secrets is not included yet; the database remains plaintext SQLite with hardened file permissions.
-- BrowserAuth hardening, import consent UI, and the remaining security-plan PRs are not included yet.
-- No built-in TLS termination.
-- These binaries are testing artifacts signed with a test minisign key. The updater verifies every release
-  against the embedded test key before it installs; check the published `SHA256SUMS` and the `.minisig`
-  signature yourself too, before using a release by hand.
+- **Not whole-database encryption:** SQLCipher/whole-database encryption is not included. The database, messages, media, and other state remain plaintext SQLite storage with hardened permissions. Only the access token is sealed, and only when the opt-in is enabled. Fail-closed startup when no keyring/passphrase is available is still pending.
+- **Remaining security-plan work:** Additional BrowserAuth/CDP hardening, broader import-consent coverage, neutral/trademark-free default assets, and reproducible-build verification remain.
+- **Calls are not yet full parity:** Current calls are audio-only 1:1 calls with the fork's signalling. Incoming calls are auto-accepted rather than presented with an accept/reject prompt; video, screen share, MatrixRTC/Element Call interoperability, and a real two-instance test against a live homeserver remain open.
+- **Platform packaging:** Windows MSI/winget and macOS `.app`/`.dmg`, Hardened Runtime, and notarization are not included. RPM, DEB, and Flatpak definitions exist but are not published as assets by this archive release. Android support is not implemented yet.
+- **Release trust:** Releases use a test minisign key rather than a production signing identity; Sigstore/attestations and reproducible-binary verification remain future work. A release without `.minisig` files cannot be installed by the minisign-only updater.
+- **TLS and remote access:** There is no built-in TLS termination. Non-loopback use requires an external TLS reverse proxy or tunnel.
 
 ## Downloads
 
 Each release archive contains the binary, this changelog, `LICENSE`, and `NOTICE`.
 
-- Linux (generic, Ubuntu-built): `beeper-rs-4.3.462-testing.1-linux-x86_64.tar.gz`
-- Fedora 45 (native): `beeper-rs-4.3.462-testing.1-fedora-x86_64.tar.gz`
-- Windows: `beeper-rs-4.3.462-testing.1-windows-x86_64.zip`
-- Checksums: `SHA256SUMS`; each artifact also carries a `<artifact>.minisig` signature
+- Linux (generic, Ubuntu-built): `beeper-rs-4.3.462-testing.2-linux-x86_64.tar.gz`
+- Fedora 45 (native): `beeper-rs-4.3.462-testing.2-fedora-x86_64.tar.gz`
+- Windows: `beeper-rs-4.3.462-testing.2-windows-x86_64.zip`
+- Checksums: `SHA256SUMS`; the workflow also publishes `<artifact>.minisig` when the signing secret is configured.
+
+Verify a downloaded archive with its checksum and, when present, its signature:
+
+```bash
+sha256sum -c SHA256SUMS
+minisign -V -p packaging/beeper-rs-testing.pub -m <artifact> -x <artifact>.minisig
+```
 
 Run `./beeper-rs --demo` or `beeper-rs.exe --demo` for an offline test account. Use `--data-dir` to choose an isolated data folder.
