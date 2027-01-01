@@ -3,8 +3,8 @@
 This folder holds the packaging assets of the `beeper-rs` testing variant. The hardened deployment guide is
 [`docs/security.md`](../docs/security.md). The security policy is [`SECURITY.md`](../SECURITY.md).
 
-The release binaries are signed with a test minisign key. Check the `SHA256SUMS` file and the `.minisig` signature
-of a release before you install it; see [Release signing](#release-signing).
+Release archives carry `SHA256SUMS` and, when the repository signing secret is configured, `.minisig` signatures.
+Check the checksum and signature of a release before you install it; see [Release signing](#release-signing).
 
 ## systemd
 

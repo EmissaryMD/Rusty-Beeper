@@ -58,15 +58,17 @@ export BEEPER_SECRET_PASSPHRASE='<a long passphrase>'
 - The About tab shows the at-rest state: *encrypted*, *encryption is on but no passphrase is set*, or *not
   encrypted*.
 
-The production passphrase source is the OS keyring (secret-service, Keychain, DPAPI). It is stubbed per
-platform for now, so the passphrase comes from the environment variable. Do not put the passphrase on a command
-line; it is visible to other processes. Put it in a `600`-permission file and load it from there, as
+The production passphrase source is the OS keyring: Secret Service on Linux, the login keychain on macOS, and a
+DPAPI-protected `keyring.json` in the data directory on Windows. A fresh random passphrase is generated and
+stored on first use. `BEEPER_SECRET_PASSPHRASE` remains the test/development override. Do not put the passphrase
+on a command line; it is visible to other processes. Put it in a `600`-permission file and load it from there, as
 [`docs/security.md`](docs/security.md) shows.
 
 ## The Desktop API Server
 
 - The Desktop API listens on loopback (`127.0.0.1`) by default, on the first free port from 23373 to 23423.
-- Requests need a bearer access token.
+- `/v1/info` and `/v1/spec` are public configuration/metadata endpoints; protected API routes require a bearer
+  access token.
 - **Remote Access** is off by default. When you turn it on with `--allow-remote-api`, it changes proxy metadata
   only; the API still binds loopback. Terminate TLS with a reverse proxy or a tunnel. Do not expose the API
   directly to a network.
@@ -76,11 +78,12 @@ line; it is visible to other processes. Put it in a `600`-permission file and lo
 
 These are not fixed yet. Treat them as known limits when you assess the risk:
 
-- No OS keyring integration yet. The passphrase comes from an environment variable.
+- The OS keyring passphrase source is implemented for Linux, macOS, and Windows. If no passphrase source is
+  available, the opt-in token remains plaintext; fail-closed signed-in startup is still pending.
 - No SQLCipher. The database file itself is not encrypted; only the access token is sealed at rest.
 - No TLS termination in the program. Use a reverse proxy.
-- The release binaries are signed with a test minisign key. Verify the `SHA256SUMS` and the `.minisig` signature
-  of a release.
+- Release archives carry `SHA256SUMS`; `.minisig` signatures are published when the repository signing secret is
+  configured. Verify both before installing a signed release.
 - Google sign-in is not available. Use email.
 
 ## Disclosure

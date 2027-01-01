@@ -4,10 +4,12 @@ This guide shows how to run `beeper-rs` safely on Linux. It covers the data fold
 Desktop API server, a hardened systemd user unit, SELinux and AppArmor confinement, the XDG desktop portal,
 and backups. The security policy and how to report a problem are in [`SECURITY.md`](../SECURITY.md).
 
-The release binaries are signed with a test minisign key. Check the `SHA256SUMS` file and the `.minisig` signature
-of a release before you install it; the test public key is [`packaging/beeper-rs-testing.pub`](../packaging/beeper-rs-testing.pub).
-The app's self-updater verifies the same signature and `SHA256SUMS` line against the embedded test key before it
-installs a release, so an update that does not verify is never installed.
+Release archives carry `SHA256SUMS` and, when the repository signing secret is configured, `.minisig` signatures.
+Check the checksum and signature of a release before you install it; the test public key is
+[`packaging/beeper-rs-testing.pub`](../packaging/beeper-rs-testing.pub). The app's self-updater verifies the same
+signature and `SHA256SUMS` line against the embedded test key before it installs a release, so an update that does
+not verify is never installed. A release without `.minisig` files cannot be installed by the minisign-only
+updater.
 
 ## The Data Folder
 
@@ -53,14 +55,16 @@ install -m 600 /dev/null ~/.config/beeper-rs/secrets.env
 printf 'BEEPER_SECRET_PASSPHRASE=%s\n' '<long passphrase>' > ~/.config/beeper-rs/secrets.env
 ```
 
-The OS keyring (secret-service, Keychain, DPAPI) is the production passphrase source. It is stubbed per
-platform for now, so the passphrase comes from the environment. The systemd unit below loads the file with
-`EnvironmentFile`.
+The OS keyring (Secret Service on Linux, the login keychain on macOS, and DPAPI on Windows) is the production
+passphrase source. A fresh random passphrase is generated and stored on first use; `BEEPER_SECRET_PASSPHRASE`
+remains the test/development override. If no passphrase source is available, the token remains plaintext as
+before. The systemd unit loads an environment-file override with `EnvironmentFile`.
 
 ## The Desktop API Server
 
 - The API listens on loopback (`127.0.0.1`) by default, on the first free port from 23373 to 23423.
-- Every request needs a bearer access token.
+- `/v1/info` and `/v1/spec` are public configuration/metadata endpoints; protected API routes require a bearer
+  access token.
 - The program has no TLS termination. Run it behind a reverse proxy that provides TLS.
 - **Remote Access** is off by default. With `--allow-remote-api` it changes proxy metadata only; the API still
   binds loopback. Do not expose the API directly to a network. Use a reverse proxy or a tunnel.
