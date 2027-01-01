@@ -55,3 +55,9 @@ The Android crate names already present transitively in `Cargo.lock` do not cons
 - Packaged the verified executable, launcher, icon, and documentation as `beeper-rs-local-4.3.462-testing.3.tar.gz` in `/home/emissarymd/Desktop/AI projekts/Majas/`. The archive and all packaged file checksums verify. The executable SHA-256 is `356a9cd76335b1f46e5541736d52f7bd660fbfd3d0ba3a40e243f03c8dee8669`.
 - Installed the local executable at `/home/emissarymd/.local/bin/beeper-rs-local` and its desktop launcher at `/home/emissarymd/.local/share/applications/beeper-rs-local.desktop`.
 - GUI e2e remains unrun locally because Weston/Xvfb are unavailable; the existing sign-in fuzz tests remain environment-dependent when the real `~/.config/BeeperTexts` exists. Android support remains a planned phase, not an implemented feature.
+
+## Local data-transfer verification — 2027-01-01
+
+- The first GUI import from a current Beeper Desktop 4.3.462 profile failed because its `mx_threads` table is `WITHOUT ROWID` and the importer ordered it by `rowid`. Commit `6e84089` orders by the table's primary key and adds a regression test.
+- The transfer was completed into an isolated `~/.config/beeper-rs` profile. The original `~/.config/BeeperTexts` directory was read only as a snapshot and was not used as a write target. The imported profile was signed in, synced, and verified in the GUI.
+- The local installed binary and packaged artifact were built before `6e84089`; they run the transferred profile normally, but a fresh GUI import with the old binary still needs the importer fix. Rebuild the local release binary when heavy builds are appropriate.
