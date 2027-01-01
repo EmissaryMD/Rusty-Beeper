@@ -1,6 +1,6 @@
-# beeper-rs
+# Rusty-Beeper
 
-`beeper-rs` is an independent, unofficial open-source Rust desktop application, HTTP/1.1 REST server, RFC 6455 WebSocket server, and client SDK that implements the public Beeper Desktop API protocol.
+`Rusty-Beeper` is an independent, unofficial open-source Rust desktop application, HTTP/1.1 REST server, RFC 6455 WebSocket server, and client SDK that implements the public Beeper Desktop API protocol.
 
 ## Testing Variant Releases
 
