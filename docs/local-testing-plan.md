@@ -91,3 +91,16 @@ The Android crate names already present transitively in `Cargo.lock` do not cons
 - Rebuilt the locked release binary with the fix using the established two-job ALSA-shim command; the build completed in 8m22s. The executable reports `beeper-rs/4.3.462 linux-x64` and its SHA-256 is `d1512009d34c3b457a121128678f823e5bd500e60229429d55db1ab4fe26c56b`.
 - An isolated headless demo server on loopback port `23482` passed the Desktop API smoke checks: `/v1/info` returned JSON with `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`; `/v1/spec` returned OpenAPI 3.1.0 with 68 paths and its documented `Cache-Control: public, max-age=3600`. The data directory and media directory were mode `0700`; the database was mode `0600`.
 - The `testing.4` tag at `f79e103` and its release were not moved; this fix rides the next testing release.
+
+## Add-account gating fix — 2027-01-01
+
+- The user reported that clicking "Add Account" did nothing. Live reads of the account's Matrix account data gave the ground truth: `com.beeper.bridge_account_summary` returns `M_NOT_FOUND` (beeper-rs never writes it, so it is always absent), and `com.beeper.feature_flags` carries `max-accounts: 5` and `max-accounts-per-bridge: 1`, with `bridge:whatsapp` and `bridge:whatsapp:multi-account` on.
+- Root cause: `DEFAULT_SUMMARY` had an empty `max.bridges`, so `plan_capped` read a missing per-network limit as `0` for a non-subscribed account and capped every network. A fresh free account was therefore offered the BeeperPlus upgrade on every network instead of Connect, and clicking a network opened the upgrade screen rather than the Add Account window.
+- Fix (`fa0dd21`): `DEFAULT_SUMMARY` now carries the free plan's real limits — one account on each network, ten in total — so a fresh free account is offered Connect. `Flags::default()` keeps `summary: Null`, so the default applies only until the account data carries its own.
+- All 298 `beeper-core` tests pass. The 8 `networks` UI tests pass, including the new `a_fresh_free_account_connects_like_desktop` regression test. The full `beeper-ui` suite is 699 passed / 7 failed, the same pre-existing environment-dependent window/ALSA fuzz tests that fail at the base commit.
+
+## E2EE recovery after re-login — 2027-01-02
+
+- After the WhatsApp `wa-logged-out` re-login, incoming messages still showed "Waiting for message": the bridge withheld Megolm room keys with `m.unverified` ("The sender has disabled encrypting to unverified devices"). The old device (`SDKZGYCFZO`) was logged out at sign-out; the recovery-key sign-in created device `EVQCKXKOUQ`.
+- Sign-in with the 48-char recovery key restored secret storage and the cross-signing chain (master `TZYZ2yx…` signed by `AVNLYJGJSS`, self-signing `9zW1D5…`, user-signing `aMfm2wr…`), verified live via `/keys/query`. The bridge accepted the new device: a live test message arrived decrypted (inbound group sessions 18 -> 146, zero withholdings).
+- Old rooms remain as "You are no longer in the chat" after re-provisioning; new messages land in fresh rooms. History of pre-relogin messages is not re-shared to the new rooms.
