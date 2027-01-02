@@ -1,7 +1,7 @@
 # Beeper-RS Testing Variant — Changelog
 
-- **Release:** `v4.3.462-testing.4`
-- **Release date:** 2027-01-01
+- **Release:** `v4.3.462-testing.5`
+- **Release date:** 2027-01-02
 - **Status:** Pre-release testing variant — not for daily production use
 - **Base:** unofficial `beeper-rs` 4.3.462 (upstream commit `7e86677`), plus the fork's testing changes
 - **Fork:** https://github.com/EmissaryMD/Rusty-Beeper
@@ -13,6 +13,13 @@
 This testing variant is built from the `EmissaryMD/Rusty-Beeper` fork. It combines the security-hardening work, upstream Beeper Desktop tracking tools, call-audio implementation, packaging and update support, and test improvements from the fork's `main` branch into downloadable Linux, native Fedora 45, and Windows binaries.
 
 It is a cumulative release candidate, not a declaration of full Beeper Desktop feature parity. The compatibility boundary is the public Desktop API (`/v1/info`, `/v1/spec`, OpenAPI 4.3.462), not the official app's Electron internals.
+
+## What's new since `testing.4`
+
+- **Add-account gating fix:** a fresh free account is now offered **Connect** on every network instead of the BeeperPlus upgrade screen. `DEFAULT_SUMMARY` carries the free plan's real limits (one account per network, ten total), so the upgrade screen appears only when the account has genuinely exceeded a limit. Regression test `a_fresh_free_account_connects_like_desktop` added; all 298 core and 8 networks UI tests pass.
+- **Platform status fix:** a cloud bridge's status is read under either the `bridge-{bridge}` or the plain `{bridge}` account-data key, so WhatsApp and other networks no longer show an unknown status.
+- **E2EE recovery after a bridge re-login:** when the bridge reports `wa-logged-out` and incoming messages stay "Waiting for decryption", the recovery-key path restores trust: sign out, sign back in with the 48-character recovery key, and the new device re-establishes the cross-signing chain and receives Megolm room keys. Verified live against a real WhatsApp account: a test message arrived decrypted with zero key withholdings.
+- **Duplicate rooms after re-provisioning:** old rooms remain as "You are no longer in the chat" while new messages land in fresh rooms; the chat list offers a merge prompt ("N chats on …") to collapse the duplicates.
 
 ## Differences from the original Beeper Desktop app
 
@@ -83,6 +90,7 @@ The media path currently uses **webrtc-rs**. A future Element `matrix-rust-rtc` 
 - The macOS and Windows keyring modules were cross-checked against their real dependency versions in isolated scratch crates. A full local cross-workspace build is not available because `ring` requires the Apple/MSVC C toolchains; the `other-os` CI job is manually dispatched.
 - The minimal local container lacks Weston/Xvfb for the GUI end-to-end suite, and its real `~/.config/BeeperTexts` changes two sign-in tests. Those environment-dependent tests pass in fork CI.
 - The `testing.4` locked release build completed locally. An isolated demo server passed `--version`/`--help` and Desktop API smoke checks: `/v1/info` returned JSON with `no-store`, `/v1/spec` returned OpenAPI 3.1.0 with 68 paths and its documented route-specific cache policy, and the data directory, database, WAL, and media directory retained modes `0700`/`0600`.
+- The `testing.5` locked release build completed locally (binary SHA-256 `d1c2adc8fc848ab1415b4ddb021e51fcff364cf56a003a44769cfa795ade6d12`). Live verification against a real WhatsApp account: after a recovery-key sign-in, incoming messages decrypt, the bridge sends room keys to the new device, and a fresh free account is offered Connect instead of the upgrade screen.
 
 ## Open items and known limitations
 
@@ -97,9 +105,9 @@ The media path currently uses **webrtc-rs**. A future Element `matrix-rust-rtc` 
 
 Each release archive contains the binary, this changelog, `LICENSE`, and `NOTICE`.
 
-- Linux (generic, Ubuntu-built): `beeper-rs-4.3.462-testing.4-linux-x86_64.tar.gz`
-- Fedora 45 (native): `beeper-rs-4.3.462-testing.4-fedora-x86_64.tar.gz`
-- Windows: `beeper-rs-4.3.462-testing.4-windows-x86_64.zip`
+- Linux (generic, Ubuntu-built): `beeper-rs-4.3.462-testing.5-linux-x86_64.tar.gz`
+- Fedora 45 (native): `beeper-rs-4.3.462-testing.5-fedora-x86_64.tar.gz`
+- Windows: `beeper-rs-4.3.462-testing.5-windows-x86_64.zip`
 - Checksums: `SHA256SUMS`; the workflow also publishes `<artifact>.minisig` when the signing secret is configured.
 
 Verify a downloaded archive with its checksum and, when present, its signature:
