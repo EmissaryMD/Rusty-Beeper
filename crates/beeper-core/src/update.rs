@@ -40,7 +40,7 @@ impl std::fmt::Display for UpdateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Network(e) => write!(f, "{e}"),
-            Self::Signature => f.write_str("the minisign signature of the release is not valid for the beeper-rs test key"),
+            Self::Signature => f.write_str("the minisign signature of the release is not valid for the Rusty-Beeper test key"),
             Self::Checksum => f.write_str("the release does not match its SHA256SUMS line"),
             Self::NoAsset(e) => f.write_str(e),
             Self::Archive(e) => write!(f, "the release archive: {e}"),
@@ -109,7 +109,7 @@ pub struct Asset {
 pub async fn fetch_releases(api: &str) -> Result<Vec<Release>, UpdateError> {
     let resp = crate::cloud::http_client()
         .get(api)
-        .header("User-Agent", format!("beeper-rs/{}", crate::config::APP_VERSION))
+        .header("User-Agent", format!("rusty-beeper/{}", crate::config::APP_VERSION))
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -179,7 +179,7 @@ impl UpdateCheck {
 async fn download(url: &str) -> Result<Vec<u8>, UpdateError> {
     let resp = crate::cloud::http_client()
         .get(url)
-        .header("User-Agent", format!("beeper-rs/{}", crate::config::APP_VERSION))
+        .header("User-Agent", format!("rusty-beeper/{}", crate::config::APP_VERSION))
         .send()
         .await
         .map_err(|e| UpdateError::Network(format!("{url}: {e}")))?;

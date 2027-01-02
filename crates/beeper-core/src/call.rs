@@ -1,4 +1,4 @@
-//! Signalling and state for a beeper-rs 1:1 call.
+//! Signalling and state for a Rusty-Beeper 1:1 call.
 //!
 //! A call is set up with the Matrix `m.call.*` signalling convention over the existing homeserver
 //! connection: an invite carries the SDP offer, an answer carries the SDP answer, the peers exchange ICE
@@ -10,7 +10,7 @@
 //! # Media path: webrtc-rs, with a note for a future change
 //!
 //! The media path uses **webrtc-rs** (Apache-2.0, async on Tokio, built-in Opus) for a self-contained 1:1
-//! P2P call between two beeper-rs instances. It is the pragmatic choice: the license is compatible with
+//! P2P call between two Rusty-Beeper instances. It is the pragmatic choice: the license is compatible with
 //! this project's MIT, the crate is mature, and it needs no media server.
 //!
 //! NOTE (future change): if Beeper Desktop interop becomes a priority, the media path may move to
@@ -22,7 +22,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The to-device event type that carries the signalling of a 1:1 call. It is namespaced like the other
-/// beeper-rs event types, so it does not collide with the `m.call.*` events of another client.
+/// Rusty-Beeper event types, so it does not collide with the `m.call.*` events of another client.
 pub const SIGNAL_TYPE: &str = "im.beeper.rs.call";
 
 /// An ICE candidate of a call, as it travels in a signalling message.

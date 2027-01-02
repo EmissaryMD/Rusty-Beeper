@@ -1,6 +1,6 @@
 //! Desktop's `BrowserAuth` window (`Am` of main-entry): the login page of a bridgev2 `cookies` step in a browser
 //! with a fresh profile, which reads the cookies, local storage items, request headers and script values of the
-//! step's fields. beeper-rs drives an installed Chromium-family browser over the Chrome DevTools Protocol on a pipe.
+//! step's fields. Rusty-Beeper drives an installed Chromium-family browser over the Chrome DevTools Protocol on a pipe.
 use crate::bridge_login::{CookieField, Cookies};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -222,7 +222,7 @@ fn find_browser_in(env_vars: &HashMap<String, String>) -> Option<PathBuf> {
     }
 }
 
-/// beeper-rs drives a browser over a pipe only on Unix for now.
+/// Rusty-Beeper drives a browser over a pipe only on Unix for now.
 #[cfg(not(unix))]
 pub fn find_browser() -> Option<PathBuf> {
     None

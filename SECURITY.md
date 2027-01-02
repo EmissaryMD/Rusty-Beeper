@@ -1,6 +1,6 @@
 # Security Policy
 
-`beeper-rs` is an unofficial native Rust replacement for Beeper Desktop. This page explains how to report a
+`Rusty-Beeper` is an unofficial native Rust replacement for Beeper Desktop. This page explains how to report a
 security problem, what the program stores, and how to run it safely. The hardened packaging guide is
 [`docs/security.md`](docs/security.md).
 
@@ -29,7 +29,7 @@ Beeper Desktop. See [`CHANGELOG-TESTING.md`](CHANGELOG-TESTING.md) for the diffe
 
 ## What the Program Stores
 
-`beeper-rs` keeps its data in one isolated directory. It never writes to the Beeper Desktop directory.
+`Rusty-Beeper` keeps its data in one isolated directory. It never writes to the Beeper Desktop directory.
 
 | Item | Where | Notes |
 |---|---|---|

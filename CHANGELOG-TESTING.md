@@ -1,4 +1,4 @@
-# Beeper-RS Testing Variant — Changelog
+# Rusty-Beeper Testing Variant — Changelog
 
 - **Release:** `v4.3.462-testing.6`
 - **Release date:** 2027-01-02
@@ -24,7 +24,7 @@ It is a cumulative release candidate, not a declaration of full Beeper Desktop f
 
 ## Differences from the original Beeper Desktop app
 
-- **Implementation:** Native Rust desktop app (`beeper-rs`, iced + wgpu) instead of the official Electron/TypeScript Beeper Desktop app.
+- **Implementation:** Native Rust desktop app (`Rusty-Beeper`, iced + wgpu) instead of the official Electron/TypeScript Beeper Desktop app.
 - **Installation and updates:** Standalone Linux, native Fedora 45, and Windows archives built from source in this fork. The release workflow publishes archives rather than installers. The app self-updates from this fork's GitHub releases after verifying the minisign signature and `SHA256SUMS` against the embedded test key.
 - **Data storage:** Uses its own isolated data folders (`beeper-rs` and `beeper-rs-demo`). It does not write to the original Beeper Desktop `BeeperTexts` folder. Importing copied data from Beeper Desktop is optional.
 - **Sign-in:** Email sign-in only. "Continue with Google" is not available.

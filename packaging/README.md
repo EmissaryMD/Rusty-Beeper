@@ -1,6 +1,6 @@
 # Packaging
 
-This folder holds the packaging assets of the `beeper-rs` testing variant. The hardened deployment guide is
+This folder holds the packaging assets of the `Rusty-Beeper` testing variant. The hardened deployment guide is
 [`docs/security.md`](../docs/security.md). The security policy is [`SECURITY.md`](../SECURITY.md).
 
 Release archives carry `SHA256SUMS` and, when the repository signing secret is configured, `.minisig` signatures.

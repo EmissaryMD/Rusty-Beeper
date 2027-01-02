@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 pub const APP_BUNDLE_ID: &str = "com.automattic.beeper.desktop";
 pub const APP_NAME: &str = "Beeper";
-/// The Linux desktop entry, window class and launcher name of beeper-rs. They differ from Desktop's
+/// The Linux desktop entry, window class and launcher name of Rusty-Beeper. They differ from Desktop's
 /// `com.automattic.beeper.desktop` and "Beeper", so that the two apps install side by side. The Desktop API still
 /// answers with Desktop's bundle ID, which clients check.
-pub const INSTALL_ID: &str = "beeper-rs";
-pub const INSTALL_NAME: &str = "Beeper-RS";
+pub const INSTALL_ID: &str = "rusty-beeper";
+pub const INSTALL_NAME: &str = "Rusty-Beeper";
 pub const APP_VERSION: &str = "4.3.462";
 /// Desktop's `DEFAULT_DEVICE_NAME`: "Beeper Desktop v4" and the platform. It names the Matrix device at the login,
 /// and Desktop's SDK publishes it as the `app_name` of the device metadata.
@@ -179,7 +179,7 @@ pub const NETWORK_SPECS: [NetworkSpec; 25] = [
     net(Bluesky, "bluesky", "bluesky", "Bluesky", [0, 133, 255], [T, F, F, F, F]),
 ];
 
-/// The Beeper Cloud bridge of a network (Desktop's cloud platforms), if beeper-rs can add an account on it.
+/// The Beeper Cloud bridge of a network (Desktop's cloud platforms), if Rusty-Beeper can add an account on it.
 pub fn cloud_bridge(n: &NetworkSpec) -> Option<&'static str> {
     match n.bridge_id {
         "hungryserv" | "imessage" | "bluesky" => None,

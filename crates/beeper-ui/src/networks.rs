@@ -35,7 +35,7 @@ pub enum Msg {
     Account(String),
 }
 
-/// Desktop's `addableNetworks` entry of a network on Linux, where beeper-rs adds accounts on the Beeper Cloud
+/// Desktop's `addableNetworks` entry of a network on Linux, where Rusty-Beeper adds accounts on the Beeper Cloud
 /// bridges only.
 pub struct Entry<'a> {
     pub network: &'static NetworkSpec,
@@ -355,7 +355,7 @@ mod tests {
     }
 
     /// Desktop's `addableNetworks` and `AVt` tooltips: a network connects, or upgrades when the plan caps it on the
-    /// network or in total, and is gray when its bridge takes no other account or beeper-rs adds none on it.
+    /// network or in total, and is gray when its bridge takes no other account or Rusty-Beeper adds none on it.
     #[test]
     fn tiles_follow_the_plan_like_desktop() {
         let app = planned("network-plan");

@@ -13,7 +13,7 @@ updater.
 
 ## The Data Folder
 
-`beeper-rs` keeps all of its data in one isolated folder. It never writes to the Beeper Desktop folder.
+`Rusty-Beeper` keeps all of its data in one isolated folder. It never writes to the Beeper Desktop folder.
 
 | Platform | Default folder |
 |---|---|

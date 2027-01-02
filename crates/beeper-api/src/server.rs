@@ -1142,7 +1142,7 @@ fn e2ee_setup(store: &SharedStore, method: &str, path: &[&str], r: &Req) -> Repl
             ok(&json!({ "recoveryKey": key, "session": store.read().app_state() }))
         }
         ("POST", ["verification", "recovery-key", "reset", "confirm"]) => {
-            // Desktop uploads the new keys at the confirmation. beeper-rs uploads them at the reset, so the account
+            // Desktop uploads the new keys at the confirmation. Rusty-Beeper uploads them at the reset, so the account
             // can be ready while its new key waits for the confirmation.
             if store.read().pending_recovery_key.is_none() {
                 not_ready()?;
@@ -1767,7 +1767,7 @@ fn chats(st: &mut BeeperStore, method: &str, path: &[&str], r: &Req) -> Reply {
     }
 }
 
-/// beeper-rs's `mode: "merge"` of `POST /v1/chats`, which Desktop does not have: a merged chat of the chats.
+/// Rusty-Beeper's `mode: "merge"` of `POST /v1/chats`, which Desktop does not have: a merged chat of the chats.
 fn merge_chats(st: &mut BeeperStore, r: &Req) -> Reply {
     let merge = &r.body["merge"];
     let chat_ids: Vec<String> = serde_json::from_value(merge["chatIDs"].clone()).map_err(|_| bad("merge.chatIDs is required"))?;

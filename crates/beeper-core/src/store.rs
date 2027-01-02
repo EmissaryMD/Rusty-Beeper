@@ -769,7 +769,7 @@ impl BeeperStore {
         let sqlite = rusqlite::version_number();
         assert!(
             sqlite >= 3_038_000,
-            "beeper-rs needs SQLite 3.38 or later for STRICT tables and JSON; this system has {}",
+            "Rusty-Beeper needs SQLite 3.38 or later for STRICT tables and JSON; this system has {}",
             rusqlite::version()
         );
         conn.execute_batch(
@@ -792,7 +792,7 @@ impl BeeperStore {
                     time_schema(),
                     start_schema()
                 ))
-                .expect("create beeper-rs schema"),
+                .expect("create the Rusty-Beeper schema"),
             1..SCHEMA_VERSION => {
                 let steps = [
                     "UPDATE assets SET json = json_set(json_remove(json, '$.local_file_path'), '$.disk_name',
@@ -816,12 +816,12 @@ impl BeeperStore {
                 ];
                 for (from, sql) in (version..).zip(&steps[version as usize - 1..]) {
                     conn.execute_batch(&format!("BEGIN; {sql} PRAGMA user_version = {}; COMMIT;", from + 1))
-                        .unwrap_or_else(|e| panic!("migrate beeper-rs schema {from} to {}: {e}", from + 1));
+                        .unwrap_or_else(|e| panic!("migrate the Rusty-Beeper schema {from} to {}: {e}", from + 1));
                 }
             }
             SCHEMA_VERSION => {}
             other => {
-                panic!("{} has schema version {other}, and this beeper-rs build reads version {SCHEMA_VERSION}", config.db_path.display())
+                panic!("{} has schema version {other}, and this Rusty-Beeper build reads version {SCHEMA_VERSION}", config.db_path.display())
             }
         }
         let stored_token = "SELECT value ->> '$.access_token' FROM kv WHERE key = ?1";

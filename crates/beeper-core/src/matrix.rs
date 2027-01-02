@@ -5435,7 +5435,7 @@ pub async fn devices(client: Client) -> Result<Vec<DeviceInfo>, String> {
 }
 
 /// Desktop SDK's `DeviceMetadata` of this device. The SDK sends Go's `runtime.GOOS` and `GOARCH` as `os` and
-/// `architecture`. It leaves out `os_version` on a computer, and beeper-rs has no SDK build for the
+/// `architecture`. It leaves out `os_version` on a computer, and Rusty-Beeper has no SDK build for the
 /// `build_git_commit`, `build_git_branch` and `build_go_version` that the SDK adds.
 fn device_metadata(device_id: &str) -> Value {
     let os = match std::env::consts::OS {

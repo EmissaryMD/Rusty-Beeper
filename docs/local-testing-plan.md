@@ -2,7 +2,7 @@
 
 **Date:** 2027-01-01  
 **Baseline:** `v4.3.462-testing.3` at commit `d25e7ca`  
-**Scope:** the unofficial `beeper-rs` testing variant. The compatibility boundary is the public Beeper Desktop API (`/v1/info`, `/v1/spec`, OpenAPI 4.3.462), not Electron internals.
+**Scope:** the unofficial `Rusty-Beeper` testing variant. The compatibility boundary is the public Beeper Desktop API (`/v1/info`, `/v1/spec`, OpenAPI 4.3.462), not Electron internals.
 
 ## Safety rules
 
@@ -94,7 +94,7 @@ The Android crate names already present transitively in `Cargo.lock` do not cons
 
 ## Add-account gating fix — 2027-01-01
 
-- The user reported that clicking "Add Account" did nothing. Live reads of the account's Matrix account data gave the ground truth: `com.beeper.bridge_account_summary` returns `M_NOT_FOUND` (beeper-rs never writes it, so it is always absent), and `com.beeper.feature_flags` carries `max-accounts: 5` and `max-accounts-per-bridge: 1`, with `bridge:whatsapp` and `bridge:whatsapp:multi-account` on.
+- The user reported that clicking "Add Account" did nothing. Live reads of the account's Matrix account data gave the ground truth: `com.beeper.bridge_account_summary` returns `M_NOT_FOUND` (Rusty-Beeper never writes it, so it is always absent), and `com.beeper.feature_flags` carries `max-accounts: 5` and `max-accounts-per-bridge: 1`, with `bridge:whatsapp` and `bridge:whatsapp:multi-account` on.
 - Root cause: `DEFAULT_SUMMARY` had an empty `max.bridges`, so `plan_capped` read a missing per-network limit as `0` for a non-subscribed account and capped every network. A fresh free account was therefore offered the BeeperPlus upgrade on every network instead of Connect, and clicking a network opened the upgrade screen rather than the Add Account window.
 - Fix (`fa0dd21`): `DEFAULT_SUMMARY` now carries the free plan's real limits — one account on each network, ten in total — so a fresh free account is offered Connect. `Flags::default()` keeps `summary: Null`, so the default applies only until the account data carries its own.
 - All 298 `beeper-core` tests pass. The 8 `networks` UI tests pass, including the new `a_fresh_free_account_connects_like_desktop` regression test. The full `beeper-ui` suite is 699 passed / 7 failed, the same pre-existing environment-dependent window/ALSA fuzz tests that fail at the base commit.

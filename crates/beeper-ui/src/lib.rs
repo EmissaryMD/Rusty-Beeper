@@ -497,10 +497,10 @@ impl std::fmt::Debug for UiMessage {
     }
 }
 
-/// Starts beeper-rs again with the same arguments and ends this one: after a sign-out, the store opens on clean data.
+/// Starts Rusty-Beeper again with the same arguments and ends this one: after a sign-out, the store opens on clean data.
 fn restart() -> ! {
-    let exe = std::env::current_exe().expect("path of the running beeper-rs");
-    std::process::Command::new(exe).args(std::env::args_os().skip(1)).spawn().expect("restart beeper-rs");
+    let exe = std::env::current_exe().expect("path of the running Rusty-Beeper");
+    std::process::Command::new(exe).args(std::env::args_os().skip(1)).spawn().expect("restart Rusty-Beeper");
     std::process::exit(0);
 }
 
@@ -783,7 +783,7 @@ fn menu_heading<'a>(p: &Palette, label: String) -> El<'a> {
 
 pub(crate) const ISSUES_URL: &str = "https://github.com/pythoncrazy/beeper-rs/issues";
 pub(crate) const CHANGELOG_URL: &str = "https://www.beeper.com/changelog/desktop";
-const FEEDBACK: &str = "Tell us what to improve in beeper-rs.";
+const FEEDBACK: &str = "Tell us what to improve in Rusty-Beeper.";
 const ORANGE: Color = Color::from_rgb8(245, 76, 3);
 /// The confirmation dialog that shows, with what it acts on.
 #[derive(Clone, Debug, PartialEq)]
@@ -1954,7 +1954,7 @@ fn status_text(st: &BeeperStore, account_id: &str) -> Option<&'static str> {
 }
 
 /// Desktop's `reauthenticate` of an account whose bridge asks for a new login (`computedRequiresReauth`): it opens
-/// the Add Account window for the login. beeper-rs logs in to the Beeper Cloud bridges only.
+/// the Add Account window for the login. Rusty-Beeper logs in to the Beeper Cloud bridges only.
 fn reconnect(st: &BeeperStore, account: &str) -> Option<UiMessage> {
     let b = st.bridge_accounts.iter().find(|b| b.account_id == account && b.state == "BAD_CREDENTIALS")?;
     let cloud = beeper_core::config::find_network(&b.bridge_id).and_then(beeper_core::config::cloud_bridge);
@@ -3723,7 +3723,7 @@ impl BeeperGuiApp {
             _ if let Some(d) = self.group_window.as_ref().filter(|d| d.id == id) => {
                 return tr(if d.personal { "Edit Chat for Me" } else { "Edit Group" }).into();
             }
-            _ if Some(id) == self.verify.window => "Beeper",
+            _ if Some(id) == self.verify.window => "Rusty-Beeper",
             _ if Some(id) == self.reauth.window => tr("Authentication Required"),
             _ if Some(id) == self.enter_key.window => self.enter_key_title(),
             _ if let Some(m) = self.modal_at(id) => m.title(),
@@ -3738,17 +3738,17 @@ impl BeeperGuiApp {
                 let pane = &self.chat_windows.iter().find(|w| w.0 == id).expect("an open carousel window").1;
                 let st = self.store.read();
                 let chat = pane.carousel.as_ref().and_then(|c| st.resolve_chat_idx(&st.loaded(&c.mid)?.chat_id));
-                return trf("Media in %s", &[&chat.map_or("Beeper".into(), |i| st.chats[i].title.clone())]);
+                return trf("Media in %s", &[&chat.map_or("Rusty-Beeper".into(), |i| st.chats[i].title.clone())]);
             }
             _ if let Some((.., list)) = self.space_windows.iter().find(|w| w.0 == id) => {
                 let title = list.title(&self.store.read());
-                return if title.is_empty() { "Beeper".into() } else { title };
+                return if title.is_empty() { "Rusty-Beeper".into() } else { title };
             }
             _ => match self.chat_windows.iter().find(|w| w.0 == id) {
                 Some((_, pane)) => {
                     let st = self.store.read();
                     let chat = pane.selected_chat_id.as_deref().and_then(|c| st.resolve_chat_idx(c));
-                    let title = chat.map_or("Beeper".into(), |i| st.chats[i].title.clone());
+                    let title = chat.map_or("Rusty-Beeper".into(), |i| st.chats[i].title.clone());
                     // `DCt.title`: the chat's title, else "Chat Info".
                     if pane.blocked_sheet {
                         return chat.map_or_else(|| tr("Chat Info").into(), |i| st.chats[i].title.clone());
@@ -3763,7 +3763,7 @@ impl BeeperGuiApp {
                     let st = self.store.read();
                     let chat = self.pane.selected_chat_id.as_deref().and_then(|c| st.resolve_chat_idx(c));
                     let title = chat.map(|i| st.chats[i].title.trim()).filter(|t| !t.is_empty());
-                    return title.map_or("Beeper".into(), |t| format!("Beeper | {t}"));
+                    return title.map_or("Rusty-Beeper".into(), |t| format!("Rusty-Beeper | {t}"));
                 }
             },
         }
@@ -6218,7 +6218,7 @@ impl BeeperGuiApp {
     /// The toast of a newer release, with its install and skip buttons.
     fn offer_update(&mut self, check: beeper_core::update::UpdateCheck) {
         self.pending_update = Some(check.clone());
-        let toast = trf("Update available: %s — install it and restart %s", &[&check.tag, &"Beeper"]);
+        let toast = trf("Update available: %s — install it and restart %s", &[&check.tag, &"Rusty-Beeper"]);
         self.show(Toast {
             buttons: vec![(tr("Install and restart"), UiMessage::InstallUpdate), (tr("Skip this version"), UiMessage::SkipUpdate)],
             ..Toast::new(toast)

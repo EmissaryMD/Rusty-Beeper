@@ -672,7 +672,7 @@ mod tests {
             let prefs = serde_json::json!({ "ui_theme": theme.id() });
             assert_eq!(read_ui_theme(&prefs), Some(theme));
             let stored = serde_json::to_value(Some(theme)).expect("the setting");
-            assert_eq!(stored, theme.id(), "beeper-rs keeps Desktop's id");
+            assert_eq!(stored, theme.id(), "Rusty-Beeper keeps Desktop's id");
         }
         let unset = [serde_json::json!({}), serde_json::json!({ "ui_theme": null }), serde_json::json!({ "ui_theme": "x" })];
         for prefs in unset {

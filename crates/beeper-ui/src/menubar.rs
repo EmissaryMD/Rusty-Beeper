@@ -56,7 +56,7 @@ impl BeeperGuiApp {
             };
             plain(trf("Logout of %s...", &[&"Beeper"]), msg)
         };
-        let mut beeper = vec![plain(trf("About %s", &[&"Beeper"]), UiMessage::Settings(settings::Msg::Open(SettingsTab::About)))];
+        let mut beeper = vec![plain(trf("About %s", &[&"Rusty-Beeper"]), UiMessage::Settings(settings::Msg::Open(SettingsTab::About)))];
         if signed_in {
             beeper.extend([
                 None,
@@ -71,7 +71,7 @@ impl BeeperGuiApp {
         if st.settings.on("showTrayIcon") {
             beeper.extend([hotkey(&trf("Minimize to %s", &[&"Tray"]), "Minimize To Tray"), None]);
         }
-        beeper.extend([logout(), hotkey(&trf("Quit %s", &[&"Beeper"]), "Quit App")]);
+        beeper.extend([logout(), hotkey(&trf("Quit %s", &[&"Rusty-Beeper"]), "Quit App")]);
         // The menu bar of the sign-in window acts on it, which Desktop does not let maximize.
         let main = self.main_window.or(self.login_window);
         let file = vec![
@@ -130,7 +130,7 @@ impl BeeperGuiApp {
             help.extend([None, logout()]);
         }
         vec![
-            ("Beeper".into(), beeper),
+            ("Rusty-Beeper".into(), beeper),
             (trx("File", "desktop menu title").into(), file),
             ("Edit".into(), edit),
             (tr("View").into(), view),
