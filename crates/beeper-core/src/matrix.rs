@@ -1760,6 +1760,15 @@ async fn sync_space(store: &SharedStore, room: &Room) {
     }
 }
 
+/// The invites of the user's own network bridges: the bridge bots are the users whose localpart ends in `bot` on the
+/// Beeper homeservers. Desktop joins those rooms as normal chats instead of a message request.
+fn bridge_invite(inviter: &str) -> bool {
+    match inviter.split_once(':') {
+        Some((name, domain)) => name.ends_with("bot") && matches!(domain, "beeper.local" | "beeper.com"),
+        None => false,
+    }
+}
+
 /// Desktop's `createThreadFromInvite`: an invite to a room is a read-only message request, from the stripped state
 /// of the room, at the time it came.
 async fn sync_invite(store: &SharedStore, room: &Room, globals: &Globals) {
@@ -5974,7 +5983,18 @@ async fn on_sync(client: &Client, store: &SharedStore, r: matrix_sdk::Result<mat
             // The writes of the rooms make one SQLite commit.
             let tx = SyncTx::begin(store);
             for id in resp.rooms.invited.keys() {
-                sync_invite(store, &client.get_room(id).expect("an invited room is known"), &globals).await;
+                let room = client.get_room(id).expect("an invited room is known");
+                // Desktop accepts the invites of its own network bridges as normal chats: the bridge bot invites the
+                // user to the rooms of their own network. Only unknown senders' invites become message requests.
+                let bridge = room
+                    .invite_details()
+                    .await
+                    .ok()
+                    .is_some_and(|invite| bridge_invite(invite.inviter_id.as_str()));
+                if bridge && room.join().await.is_ok() {
+                    continue;
+                }
+                sync_invite(store, &room, &globals).await;
             }
             for (id, update) in resp.rooms.left {
                 match client.get_room(&id) {
@@ -6057,6 +6077,18 @@ async fn on_sync(client: &Client, store: &SharedStore, r: matrix_sdk::Result<mat
 mod tests {
     use crate::testing::{stub_message, stub_page, stub_store, stub_sync};
     use serde_json::{json, Value};
+
+    /// The invites of the user's own network bridges are the bots of the Beeper homeservers; every other invite is a
+    /// message request.
+    #[test]
+    fn the_bridge_invites_are_the_bots_of_the_beeper_homeservers() {
+        assert!(super::bridge_invite("@whatsappbot:beeper.local"));
+        assert!(super::bridge_invite("@telegrambot:beeper.com"));
+        assert!(!super::bridge_invite("@emissarymd:beeper.com"));
+        assert!(!super::bridge_invite("@stranger:example.org"));
+        assert!(!super::bridge_invite("whatsappbot"));
+        assert!(!super::bridge_invite("@bot:example.org"));
+    }
 
     /// The request of a new device is sent again only while it shows and no device took it: not after the other
     /// device accepted it or it ended, and not when the user moved on to another verification.
